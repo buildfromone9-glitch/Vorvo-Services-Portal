@@ -61,13 +61,7 @@
   ],
   "redirects": [
     {
-      "source": "/studio/:path*",
-      "has": [{ "type": "host", "value": "(?:www\\.)?sprggroup\\.com" }],
-      "destination": "/",
-      "permanent": false
-    },
-    {
-      "source": "/studio",
+      "source": "/studio(.*)",
       "has": [{ "type": "host", "value": "(?:www\\.)?sprggroup\\.com" }],
       "destination": "/",
       "permanent": false
