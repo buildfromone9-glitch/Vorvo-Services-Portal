@@ -67,6 +67,9 @@
       "permanent": false
     }
   ],
+  "rewrites": [
+    { "source": "/api/social/oauth/:p", "destination": "/api/social?a=oauth-callback&p=:p" }
+  ],
   "headers": [
     {
       "source": "/studio/(.*)",

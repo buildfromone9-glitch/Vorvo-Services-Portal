@@ -133,7 +133,7 @@ body:not(.app-hidden) #login{display:none}
   <section id="view"></section>
 </main>
 <div id="toast"></div>
-<input type="file" id="file" accept="image/jpeg,image/png,image/gif,image/webp" multiple hidden>
+<input type="file" id="file" accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,video/quicktime,video/webm" multiple hidden>
 
 <script>
 const NET = {
@@ -145,15 +145,17 @@ const NET = {
   facebook: {label:'Facebook', color:'#1877f2', limit:63206, ch:'f', url:'https://www.facebook.com/'},
   threads:  {label:'Threads',  color:'#000000', limit:500,   ch:'@', url:'https://www.threads.net/'},
   tiktok:   {label:'TikTok',   color:'#010101', limit:2200,  ch:'T', url:'https://www.tiktok.com/upload'},
+  youtube:  {label:'YouTube',  color:'#ff0000', limit:5000,  ch:'▶', url:'https://studio.youtube.com/'},
   other:    {label:'Other',    color:'#868e96', limit:100000,ch:'•', url:''},
 };
 const TABS = [['queue','Queue'],['calendar','Calendar'],['drafts','Drafts'],['attention','Needs action'],['sent','Sent'],['channels','Channels'],['settings','Settings']];
 const DAYS = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
 
 let S = {channels:[], posts:[], settings:{slots:[],days:[]}};
-let tab = location.hash.slice(1) || 'queue';
+let [tab, hashQuery] = location.hash.slice(1).split('?'); tab = tab || 'queue';
+const isVid = n => /\.(mp4|mov|webm|m4v)$/i.test(n);
 let C = {text:'', media:[], sel:new Set(), editing:null, scheduling:false, when:''};
-let calWeek = 0, seenDue = null, addType = 'bluesky';
+let calWeek = 0, seenDue = null, addType = 'social';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -239,8 +241,9 @@ function renderComposer() {
     <div class="chips">${S.channels.map(c => `<div class="chip ${C.sel.has(c.id) ? 'on' : ''}" data-ch="${c.id}">${av(c)}${esc(c.name)}</div>`).join('')}</div>
     <textarea id="txt" placeholder="What would you like to share?  (paste or drop images here)">${esc(C.text)}</textarea>
     <div class="counters" id="counters"></div>
-    <div class="thumbs">${C.media.map((m, i) => `<div class="thumb"><img src="${MEDIA}${esc(m)}"><button title="Remove" onclick="rmMedia(${i})">✕</button></div>`).join('')}
-      ${C.media.length < 4 ? `<button class="btn ghost" onclick="$('#file').click()" title="Add images">🖼️ Add image</button>` : ''}</div>
+    <div class="thumbs">${C.media.map((m, i) => `<div class="thumb">${thumbHtml(m)}<button title="Remove" onclick="rmMedia(${i})">✕</button></div>`).join('')}
+      ${C.uploading ? `<span class="muted small" style="align-self:center">Uploading…</span>` : C.media.some(isVid) || C.media.length >= 10 ? '' : `<button class="btn ghost" onclick="$('#file').click()" title="Add photos or a video">🖼️ Add photo / video</button>`}</div>
+    <div class="err" id="needs"></div>
     ${C.scheduling ? `<div class="row" style="margin-bottom:10px"><input type="datetime-local" id="when" value="${C.when}"><button class="btn primary" onclick="submit('schedule')">Schedule</button><button class="btn ghost" onclick="C.scheduling=false;renderComposer()">Cancel</button></div>` : ''}
     <div class="row">
       <button class="btn primary" onclick="submit('queue')" title="Goes into your next open time slot">Add to queue</button>
@@ -261,6 +264,7 @@ function renderComposer() {
   renderCounters();
 }
 function renderCounters() {
+  const nd = $('#needs'); if (nd) nd.textContent = mediaProblem();
   const nets = [...new Set(S.channels.filter(c => C.sel.has(c.id)).map(netOf))];
   $('#counters').innerHTML = nets.length ? nets.filter(n => n !== 'other').map(n => {
     const c = countFor(n, C.text), L = NET[n].limit;
@@ -277,20 +281,44 @@ function openSchedule() {
 function resetComposer() { C = {text:'', media:[], sel:new Set(C.sel), editing:null, scheduling:false, when:''}; renderComposer(); }
 function rmMedia(i) { C.text = $('#txt').value; C.media.splice(i, 1); renderComposer(); }
 $('#file').onchange = e => { upload([...e.target.files]); e.target.value = ''; };
+const thumbHtml = m => isVid(m) ? `<video src="${MEDIA}${esc(m)}#t=0.5" muted preload="metadata" style="width:100%;height:100%;object-fit:cover"></video>`
+  : `<img src="${MEDIA}${esc(m)}">`;
+// Photos and videos go straight from the browser to Supabase Storage via a one-time signed link.
 async function upload(files) {
   const ta = $('#txt'); if (ta) C.text = ta.value;
-  for (const f of files.filter(f => f.type.startsWith('image/'))) {
-    if (C.media.length >= 4) { toast('Up to 4 images per post', true); break; }
-    try { const r = await api('POST', 'media', undefined, await shrink(f)); C.media.push(r.name);
-      if (r.size > 1e6 && S.channels.some(c => C.sel.has(c.id) && c.type === 'bluesky')) toast('Heads up: Bluesky rejects images over 1 MB', true);
+  files = files.filter(f => /^(image|video)\//.test(f.type));
+  const vids = files.filter(f => f.type.startsWith('video/'));
+  if (vids.length && (vids.length > 1 || files.length > 1 || C.media.length)) return toast('A post can have one video, or up to 10 photos (not both)', true);
+  C.uploading = true; renderComposer();
+  for (const f of files) {
+    if (C.media.length >= 10) { toast('Up to 10 photos per post', true); break; }
+    try {
+      if (f.type.startsWith('video/') && f.size > 50e6) throw new Error('Videos must be under 50 MB');
+      const blob = f.type.startsWith('video/') ? f : await shrink(f);
+      const {name, token} = await api('POST', 'upload-url', {type: blob.type});
+      const { error } = await sbc.storage.from('social-media').uploadToSignedUrl(name, token, blob, {contentType: blob.type});
+      if (error) throw new Error(error.message);
+      C.media.push(name);
     } catch (e) { toast(e.message, true); }
   }
-  renderComposer();
+  C.uploading = false; renderComposer();
+}
+// What each selected network needs before it can post.
+function mediaProblem() {
+  const nets = new Set(S.channels.filter(c => C.sel.has(c.id) && c.type !== 'reminder').map(c => c.type));
+  const v = C.media.filter(isVid).length, imgs = C.media.length - v;
+  if ((nets.has('youtube') || nets.has('tiktok')) && v !== 1) return `${nets.has('youtube') ? 'YouTube' : 'TikTok'} needs one video`;
+  if (nets.has('instagram') && !C.media.length) return 'Instagram needs a photo or video';
+  if (nets.has('bluesky') && v) return 'Bluesky can’t take videos here: unselect it for this post';
+  if ((nets.has('bluesky') || nets.has('mastodon')) && imgs > 4) return 'Bluesky and Mastodon allow 4 photos max';
+  return '';
 }
 async function submit(action) {
   C.text = $('#txt').value;
   if (action !== 'draft') {
     const n = overLimit(); if (n) return toast(`Too long for ${NET[n].label} (${NET[n].limit} max)`, true);
+    const mp = mediaProblem(); if (mp) return toast(mp, true);
+    if (C.uploading) return toast('Wait for the upload to finish', true);
   }
   const body = {text: C.text, media: C.media, channel_ids: [...C.sel], action};
   if (action === 'schedule') {
@@ -337,7 +365,8 @@ function nextSlot(excludeId) {
 }
 // Downscale big photos to a JPEG under ~950 KB so every network (Bluesky caps at 1 MB) accepts them.
 async function shrink(file) {
-  if (file.size <= 950e3 || file.type === 'image/gif') return file;
+  // Instagram only accepts JPEG, so PNG/WebP are converted too.
+  if ((file.size <= 950e3 && file.type === 'image/jpeg') || file.type === 'image/gif') return file;
   const img = await createImageBitmap(file);
   for (const [maxDim, q] of [[2048, .85], [1600, .8], [1280, .75], [1024, .7]]) {
     const k = Math.min(1, maxDim / Math.max(img.width, img.height));
@@ -366,7 +395,7 @@ function postCard(p, {time = true, actions = 'queue'} = {}) {
     <div class="time">${time && d ? fmtTime(d) : '<span class="muted">—</span>'}</div>
     <div>
       <div class="text">${esc(p.text) || '<span class="muted">(image only)</span>'}</div>
-      ${p.media.length ? `<div class="pthumbs">${p.media.map(m => `<img src="${MEDIA}${esc(m)}">`).join('')}</div>` : ''}
+      ${p.media.length ? `<div class="pthumbs">${p.media.map(m => isVid(m) ? `<video src="${MEDIA}${esc(m)}#t=0.5" muted preload="metadata" style="width:56px;height:56px;object-fit:cover;border-radius:6px"></video>` : `<img src="${MEDIA}${esc(m)}">`).join('')}</div>` : ''}
       <div class="meta">${p.deliveries.map(dl => av(dl.channel)).join('')}${sentInfo}<div class="acts">${acts}</div></div>
     </div></div>`;
 }
@@ -437,7 +466,7 @@ function viewAttention() {
   let h = `<h2>Needs action</h2>`;
   if (due.length) h += `<h3>Time to post manually</h3>` + due.map(p => `<div class="post"><div class="time">${fmtTime(D(p.scheduled_at))}</div><div>
       <div class="text">${esc(p.text)}</div>
-      ${p.media.length ? `<div class="pthumbs">${p.media.map(m => `<a href="${MEDIA}${esc(m)}" target="_blank" rel="noopener"><img src="${MEDIA}${esc(m)}" title="Open full image to save"></a>`).join('')}</div>` : ''}
+      ${p.media.length ? `<div class="pthumbs">${p.media.map(m => `<a href="${MEDIA}${esc(m)}" target="_blank" rel="noopener" title="Open full file to save">${isVid(m) ? '<span class="btn small">▶ Open video</span>' : `<img src="${MEDIA}${esc(m)}">`}</a>`).join('')}</div>` : ''}
       <div class="meta" style="margin-top:10px"><button class="btn small" onclick="copyText(${p.id})">Copy text</button>
       ${p.deliveries.filter(d => d.status === 'reminder').map(d => { const n = NET[netOf(d.channel)];
         return `${n.url ? `<a class="btn small" href="${n.url}" target="_blank" rel="noopener">Open ${n.label} ↗</a>` : ''}<button class="btn small primary" onclick="doneDelivery(${d.id})">Posted to ${esc(d.channel.name)} ✓</button>`; }).join('')}
@@ -468,20 +497,29 @@ const ADD_FORMS = {
     <div class="field"><label>Instance</label><input name="instance" placeholder="mastodon.social"></div>
     <div class="field"><label>Access token</label><input name="token" type="password" autocomplete="off"></div>`,
   reminder: () => `<div class="help">X, LinkedIn, Instagram, Facebook, Threads and TikTok charge for or lock down automated posting. Studio schedules these posts too, then at post time sends a browser notification with one-click copy and a link to the network.</div>
-    <div class="field"><label>Network</label><select name="network">${['x','linkedin','instagram','facebook','threads','tiktok','other'].map(n => `<option value="${n}">${NET[n].label}</option>`).join('')}</select></div>
+    <div class="field"><label>Network</label><select name="network">${['x','linkedin','instagram','facebook','threads','tiktok','youtube','other'].map(n => `<option value="${n}">${NET[n].label}</option>`).join('')}</select></div>
     <div class="field"><label>Account name (for your reference)</label><input name="label" placeholder="@yourname"></div>`,
 };
+const chanKind = c => c.type === 'reminder' ? 'reminder' : c.type === 'tiktok' && c.config.mode !== 'direct' ? 'sends to your TikTok drafts' : 'auto-post';
+function socialConnect() {
+  const P = S.providers || {};
+  return `<div class="help">Log in once and Studio posts for you. <b>YouTube</b> and <b>TikTok</b> posts need one video. <b>Instagram</b> needs a photo or video and a Business or Creator account.</div>
+    ${[['youtube','YouTube'],['instagram','Instagram'],['tiktok','TikTok']].map(([k, l]) => `<div class="chan">
+      <span class="av" style="background:${NET[k].color}">${NET[k].ch}</span><div><b>${l}</b><div class="muted small">${P[k] ? 'Ready to connect' : 'Needs its app keys added in Vercel first (see SOCIAL_SETUP.md)'}</div></div>
+      <span class="spacer"></span><button class="btn ${P[k] ? 'primary' : ''}" ${P[k] ? '' : 'disabled'} onclick="connectOAuth('${k}')">Connect</button></div>`).join('')}`;
+}
+async function connectOAuth(p) { try { location.href = (await api('POST', `oauth-start&p=${p}`)).url; } catch (e) { toast(e.message, true); } }
 function viewChannels() {
   return `<div class="grid2">
     <div class="card"><h2>Connected channels</h2>
-      ${S.channels.length ? S.channels.map(c => `<div class="chan">${av(c)}<div><b>${esc(c.name)}</b><div class="muted small">${esc(NET[netOf(c)].label)}${c.type === 'reminder' ? ' · reminder' : ' · auto-post'}</div></div>
+      ${S.channels.length ? S.channels.map(c => `<div class="chan">${av(c)}<div><b>${esc(c.name)}</b><div class="muted small">${esc(NET[netOf(c)].label)} · ${chanKind(c)}</div></div>
         <span class="spacer"></span><button class="btn ghost small danger" onclick="rmChannel(${c.id})">Remove</button></div>`).join('')
         : '<div class="muted">No channels yet.</div>'}
     </div>
     <div class="card"><h2>Connect a channel</h2>
-      <div class="row" style="margin-bottom:12px">${[['bluesky','Bluesky'],['mastodon','Mastodon'],['reminder','X / LinkedIn / IG / more']].map(([k, l]) =>
+      <div class="row" style="margin-bottom:12px">${[['social','YouTube / Instagram / TikTok'],['bluesky','Bluesky'],['mastodon','Mastodon'],['reminder','Reminder only']].map(([k, l]) =>
         `<button class="btn ${addType === k ? 'primary' : ''}" onclick="addType='${k}';renderView()">${l}</button>`).join('')}</div>
-      <form id="addf">${ADD_FORMS[addType]()}<button class="btn primary" type="submit">Connect</button></form>
+      ${addType === 'social' ? socialConnect() : `<form id="addf">${ADD_FORMS[addType]()}<button class="btn primary" type="submit">Connect</button></form>`}
     </div></div>`;
 }
 async function rmChannel(id) {
@@ -544,6 +582,11 @@ async function start() {
   document.body.classList.remove('app-hidden');
   $('#who').textContent = session.user.email || '';
   await load(); if (S.channels.length && !C.sel.size) C.sel = new Set(S.channels.map(c => c.id)); renderComposer();
+  if (hashQuery) { // back from a YouTube / Instagram / TikTok login
+    const q = new URLSearchParams(hashQuery); hashQuery = '';
+    if (q.get('ok')) toast(`Connected ${q.get('ok')}`); else if (q.get('err')) toast(q.get('err'), true);
+    history.replaceState(null, '', '#' + tab);
+  }
   if (started) return; started = true;
   setInterval(load, 15000);
   setInterval(async () => { try { const r = await api('POST', 'tick'); if (r.sent) load(); } catch {} }, 60000);

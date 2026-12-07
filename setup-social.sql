@@ -5,11 +5,15 @@
 
 create table if not exists social_channels (
   id bigint generated always as identity primary key,
-  type text not null check (type in ('bluesky', 'mastodon', 'reminder')),
+  type text not null,
   name text not null,
   config jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now()
 );
+
+alter table social_channels drop constraint if exists social_channels_type_check;
+alter table social_channels add constraint social_channels_type_check
+  check (type in ('bluesky', 'mastodon', 'reminder', 'youtube', 'instagram', 'tiktok'));
 
 create table if not exists social_posts (
   id bigint generated always as identity primary key,

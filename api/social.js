@@ -2,22 +2,35 @@
 // Social Studio backend: one endpoint for the hidden /studio scheduler page.
 // Auth: Supabase admin session (same login as /#/admin), or SOCIAL_CRON_SECRET for the scheduler tick
 // (called every 5 min by .github/workflows/social-scheduler.yml).
+// Networks: YouTube, Instagram, TikTok (OAuth apps, see SOCIAL_SETUP.md), Bluesky, Mastodon, and reminder channels.
 // Tables: see setup-social.sql. Optional env: SOCIAL_ADMIN_EMAILS (comma list) to restrict access.
 export const config = { runtime: 'edge' };
 
 const SB = 'https://urmwrmeycimtleoeirmn.supabase.co';
 const KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const CRON_SECRET = process.env.SOCIAL_CRON_SECRET;
+const ORIGIN = process.env.SOCIAL_ORIGIN || 'https://www.vorvoservices.com';
 const ADMIN_EMAILS = (process.env.SOCIAL_ADMIN_EMAILS || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+const GOOGLE_ID = process.env.GOOGLE_CLIENT_ID, GOOGLE_SECRET = process.env.GOOGLE_CLIENT_SECRET;
+const IG_APP_ID = process.env.INSTAGRAM_APP_ID, IG_APP_SECRET = process.env.INSTAGRAM_APP_SECRET;
+const TT_KEY = process.env.TIKTOK_CLIENT_KEY, TT_SECRET = process.env.TIKTOK_CLIENT_SECRET;
+const TT_DIRECT = process.env.TIKTOK_DIRECT_POST === '1'; // only after TikTok approves Direct Post for the app
+const IG = 'https://graph.instagram.com/v23.0';
 const BUCKET = 'social-media';
-const IMAGE_TYPES = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/gif': '.gif', 'image/webp': '.webp' };
-const REMINDER_NETWORKS = ['x', 'linkedin', 'instagram', 'facebook', 'threads', 'tiktok', 'other'];
+const MEDIA_TYPES = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/gif': '.gif', 'image/webp': '.webp',
+  'video/mp4': '.mp4', 'video/quicktime': '.mov', 'video/webm': '.webm' };
+const REMINDER_NETWORKS = ['x', 'linkedin', 'instagram', 'facebook', 'threads', 'tiktok', 'youtube', 'other'];
+const OAUTH_TYPES = ['youtube', 'instagram', 'tiktok'];
 
 class HttpError extends Error { constructor(msg, status = 400) { super(msg); this.status = status; } }
 const json = (obj, status = 200) => new Response(JSON.stringify(obj), {
   status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 const nowIso = () => new Date().toISOString();
 const isoParam = d => encodeURIComponent(new Date(d).toISOString());
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const isVideo = n => /\.(mp4|mov|webm|m4v)$/i.test(n);
+const mediaUrl = n => `${SB}/storage/v1/object/public/${BUCKET}/${encodeURIComponent(n)}`;
+const form = obj => ({ method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(obj) });
 
 // ---------------------------------------------------------------- Supabase
 async function sb(method, path, body, prefer) {
@@ -32,6 +45,7 @@ async function sb(method, path, body, prefer) {
   }
   return t ? JSON.parse(t) : null;
 }
+const saveConfig = ch => sb('PATCH', `social_channels?id=eq.${ch.id}`, { config: ch.config });
 
 async function requireAdmin(req) {
   const h = req.headers.get('Authorization') || '';
@@ -53,8 +67,18 @@ async function httpJson(url, opts = {}) {
   catch (e) { throw new Error(`Network error: ${e.message}`); }
   const t = await r.text();
   let j = {}; try { j = t ? JSON.parse(t) : {}; } catch { j = { raw: t }; }
-  if (!r.ok) throw new Error(`HTTP ${r.status}: ${j.message || j.error_description || j.error || t.slice(0, 300)}`);
+  if (!r.ok) {
+    const msg = j.error?.message || j.error_message || j.message || j.error_description ||
+      (typeof j.error === 'string' ? j.error : '') || t.slice(0, 300);
+    throw new Error(`HTTP ${r.status}: ${msg}`);
+  }
   return j;
+}
+
+async function fetchMedia(name) {
+  const r = await fetch(mediaUrl(name));
+  if (!r.ok) throw new Error(`File ${name} is missing from storage`);
+  return { bytes: new Uint8Array(await r.arrayBuffer()), type: r.headers.get('Content-Type') || 'application/octet-stream' };
 }
 
 // ---------------------------------------------------------------- Bluesky
@@ -89,21 +113,16 @@ async function bskyFacets(text, svc) {
   return facets;
 }
 
-async function fetchMedia(name) {
-  const r = await fetch(`${SB}/storage/v1/object/public/${BUCKET}/${encodeURIComponent(name)}`);
-  if (!r.ok) throw new Error(`Image ${name} is missing from storage`);
-  return { bytes: new Uint8Array(await r.arrayBuffer()), type: r.headers.get('Content-Type') || 'image/jpeg' };
-}
-
-async function publishBluesky(cfg, text, media) {
-  const s = await bskySession(cfg);
+async function publishBluesky(ch, post) {
+  if (post.media.some(isVideo)) throw new Error('Bluesky videos are not supported here yet: post photos instead');
+  const s = await bskySession(ch.config);
   const auth = { Authorization: `Bearer ${s.jwt}` };
-  const record = { $type: 'app.bsky.feed.post', text, createdAt: nowIso() };
-  const facets = await bskyFacets(text, s.svc);
+  const record = { $type: 'app.bsky.feed.post', text: post.text, createdAt: nowIso() };
+  const facets = await bskyFacets(post.text, s.svc);
   if (facets.length) record.facets = facets;
-  if (media.length) {
+  if (post.media.length) {
     const images = [];
-    for (const name of media.slice(0, 4)) {
+    for (const name of post.media.slice(0, 4)) {
       const { bytes, type } = await fetchMedia(name);
       if (bytes.length > 1_000_000) throw new Error('Image is over Bluesky’s 1 MB limit');
       const { blob } = await httpJson(`${s.svc}/xrpc/com.atproto.repo.uploadBlob`, {
@@ -119,23 +138,20 @@ async function publishBluesky(cfg, text, media) {
 }
 
 // ---------------------------------------------------------------- Mastodon
-const mastoBase = cfg => { let b = cfg.instance.trim().replace(/\/+$/, ''); return b.startsWith('http') ? b : `https://${b}`; };
+const mastoBase = cfg => { const b = cfg.instance.trim().replace(/\/+$/, ''); return b.startsWith('http') ? b : `https://${b}`; };
 
-async function publishMastodon(cfg, text, media) {
-  const base = mastoBase(cfg), auth = { Authorization: `Bearer ${cfg.token}` };
+async function publishMastodon(ch, post) {
+  const cfg = ch.config, base = mastoBase(cfg), auth = { Authorization: `Bearer ${cfg.token}` };
   const ids = [];
-  for (const name of media.slice(0, 4)) {
+  for (const name of post.media.slice(0, 4)) {
     const { bytes, type } = await fetchMedia(name);
     const fd = new FormData();
     fd.append('file', new Blob([bytes], { type }), name);
     let m = await httpJson(`${base}/api/v2/media`, { method: 'POST', headers: auth, body: fd });
-    for (let i = 0; i < 8 && !m.url; i++) {
-      await new Promise(r => setTimeout(r, 1000));
-      m = await httpJson(`${base}/api/v1/media/${m.id}`, { headers: auth });
-    }
+    for (let i = 0; i < 8 && !m.url; i++) { await sleep(1000); m = await httpJson(`${base}/api/v1/media/${m.id}`, { headers: auth }); }
     ids.push(m.id);
   }
-  const body = { status: text };
+  const body = { status: post.text };
   if (ids.length) body.media_ids = ids;
   const r = await httpJson(`${base}/api/v1/statuses`, {
     method: 'POST', headers: { ...auth, 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
@@ -143,8 +159,116 @@ async function publishMastodon(cfg, text, media) {
   return r.url;
 }
 
-const PUBLISHERS = { bluesky: publishBluesky, mastodon: publishMastodon };
+// ---------------------------------------------------------------- YouTube
+async function googleAccess(ch) {
+  const r = await httpJson('https://oauth2.googleapis.com/token', form({
+    client_id: GOOGLE_ID, client_secret: GOOGLE_SECRET, refresh_token: ch.config.refresh_token, grant_type: 'refresh_token' }));
+  return r.access_token;
+}
 
+async function publishYouTube(ch, post) {
+  const vids = post.media.filter(isVideo);
+  if (vids.length !== 1) throw new Error('YouTube needs exactly one video');
+  const token = await googleAccess(ch);
+  const clean = s => s.replace(/[<>]/g, '');
+  const title = clean(post.text.split('\n')[0] || '').slice(0, 100) || 'New video';
+  const { bytes, type } = await fetchMedia(vids[0]);
+  const init = await fetch('https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json; charset=UTF-8',
+               'X-Upload-Content-Type': type, 'X-Upload-Content-Length': String(bytes.length) },
+    body: JSON.stringify({
+      snippet: { title, description: clean(post.text).slice(0, 5000), categoryId: '22' },
+      status: { privacyStatus: 'public', selfDeclaredMadeForKids: false } }) });
+  if (!init.ok) throw new Error(`YouTube HTTP ${init.status}: ${(await init.text()).slice(0, 300)}`);
+  const up = await httpJson(init.headers.get('Location'), { method: 'PUT', headers: { 'Content-Type': type }, body: bytes });
+  return `https://www.youtube.com/watch?v=${up.id}`;
+}
+
+// ---------------------------------------------------------------- Instagram (Instagram API with Instagram Login)
+async function igToken(ch) {
+  if (Date.now() - (ch.config.token_at || 0) > 86400e3) { // long-lived tokens last 60 days; refresh daily when used
+    try {
+      const r = await httpJson(`https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=${encodeURIComponent(ch.config.token)}`);
+      ch.config.token = r.access_token; ch.config.token_at = Date.now(); await saveConfig(ch);
+    } catch { /* keep the current token */ }
+  }
+  return ch.config.token;
+}
+const igPost = (path, params, token) => httpJson(`${IG}/${path}`, form({ ...params, access_token: token }));
+
+// Returns the permalink, or { pending } while Instagram is still processing a video (resumed on the next tick).
+async function publishInstagram(ch, post, state) {
+  const token = await igToken(ch), uid = ch.config.user_id, m = post.media;
+  let container = state && state.startsWith('ig:') ? state.slice(3) : null;
+  if (!container) {
+    if (!m.length) throw new Error('Instagram needs a photo or video');
+    const vid = m.find(isVideo);
+    if (vid) container = (await igPost(`${uid}/media`, { media_type: 'REELS', video_url: mediaUrl(vid), caption: post.text, share_to_feed: 'true' }, token)).id;
+    else if (m.length === 1) container = (await igPost(`${uid}/media`, { image_url: mediaUrl(m[0]), caption: post.text }, token)).id;
+    else {
+      const kids = [];
+      for (const n of m) kids.push((await igPost(`${uid}/media`, { image_url: mediaUrl(n), is_carousel_item: 'true' }, token)).id);
+      container = (await igPost(`${uid}/media`, { media_type: 'CAROUSEL', children: kids.join(','), caption: post.text }, token)).id;
+    }
+  }
+  for (let i = 0; ; i++) {
+    const s = await httpJson(`${IG}/${container}?fields=status_code,status&access_token=${encodeURIComponent(token)}`);
+    if (s.status_code === 'FINISHED' || s.status_code === undefined) break;
+    if (s.status_code === 'ERROR' || s.status_code === 'EXPIRED') throw new Error(`Instagram could not process the media: ${s.status || s.status_code}`);
+    if (i >= 4) return { pending: 'ig:' + container };
+    await sleep(2500);
+  }
+  const pub = await igPost(`${uid}/media_publish`, { creation_id: container }, token);
+  try { return (await httpJson(`${IG}/${pub.id}?fields=permalink&access_token=${encodeURIComponent(token)}`)).permalink; }
+  catch { return `https://www.instagram.com/${ch.config.username || ''}`; }
+}
+
+// ---------------------------------------------------------------- TikTok (Content Posting API)
+async function ttJson(url, token, body) {
+  const j = await httpJson(url, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json; charset=UTF-8' }, body: JSON.stringify(body) });
+  if (j.error && j.error.code && j.error.code !== 'ok') throw new Error(`TikTok: ${j.error.message || j.error.code}`);
+  return j.data || {};
+}
+
+async function tiktokToken(ch) {
+  const r = await httpJson('https://open.tiktokapis.com/v2/oauth/token/', form({
+    client_key: TT_KEY, client_secret: TT_SECRET, grant_type: 'refresh_token', refresh_token: ch.config.refresh_token }));
+  if (!r.access_token) throw new Error(`TikTok: ${r.error_description || r.error || 'could not refresh login, reconnect TikTok'}`);
+  if (r.refresh_token && r.refresh_token !== ch.config.refresh_token) { ch.config.refresh_token = r.refresh_token; await saveConfig(ch); }
+  return r.access_token;
+}
+
+// Draft mode (default) sends the video to the TikTok app's inbox; you tap Post there. Direct mode posts it.
+async function publishTikTok(ch, post) {
+  const vids = post.media.filter(isVideo);
+  if (vids.length !== 1) throw new Error('TikTok needs exactly one video');
+  const token = await tiktokToken(ch);
+  const { bytes, type } = await fetchMedia(vids[0]);
+  if (bytes.length > 64e6) throw new Error('Video is over 64 MB');
+  const source_info = { source: 'FILE_UPLOAD', video_size: bytes.length, chunk_size: bytes.length, total_chunk_count: 1 };
+  const direct = ch.config.mode === 'direct';
+  let init;
+  if (direct) {
+    const ci = await ttJson('https://open.tiktokapis.com/v2/post/publish/creator_info/query/', token, {});
+    const opts = ci.privacy_level_options || [];
+    const privacy_level = opts.includes('PUBLIC_TO_EVERYONE') ? 'PUBLIC_TO_EVERYONE' : (opts[0] || 'SELF_ONLY');
+    init = await ttJson('https://open.tiktokapis.com/v2/post/publish/video/init/', token, {
+      post_info: { title: post.text.slice(0, 2200), privacy_level, disable_comment: false, disable_duet: false, disable_stitch: false },
+      source_info });
+  } else {
+    init = await ttJson('https://open.tiktokapis.com/v2/post/publish/inbox/video/init/', token, { source_info });
+  }
+  const up = await fetch(init.upload_url, { method: 'PUT',
+    headers: { 'Content-Type': type, 'Content-Range': `bytes 0-${bytes.length - 1}/${bytes.length}` }, body: bytes });
+  if (!up.ok) throw new Error(`TikTok upload failed: HTTP ${up.status}`);
+  return direct ? `https://www.tiktok.com/@${ch.config.username || ''}` : { reminder: true };
+}
+
+const PUBLISHERS = { bluesky: publishBluesky, mastodon: publishMastodon, youtube: publishYouTube,
+                     instagram: publishInstagram, tiktok: publishTikTok };
+
+// ---------------------------------------------------------------- channels
 async function verifyChannel(type, c = {}) {
   if (type === 'bluesky') {
     const cfg = { handle: (c.handle || '').trim().replace(/^@/, ''), app_password: (c.app_password || '').trim(), service: (c.service || '').trim() };
@@ -168,34 +292,110 @@ async function verifyChannel(type, c = {}) {
   throw new HttpError('Unknown channel type');
 }
 
-const publicChannel = c => ({ id: c.id, type: c.type, name: c.name,
-  config: c.type === 'reminder' ? { network: c.config.network } : { handle: c.config.handle || null, instance: c.config.instance || null } });
+const publicChannel = c => ({ id: c.id, type: c.type, name: c.name, config:
+  c.type === 'reminder' ? { network: c.config.network } :
+  c.type === 'tiktok' ? { mode: c.config.mode || 'inbox' } :
+  { handle: c.config.handle || null, instance: c.config.instance || null } });
+
+// ---------------------------------------------------------------- OAuth connect flows
+const redirectUri = p => `${ORIGIN}/api/social/oauth/${p}`;
+const providerReady = p => p === 'youtube' ? !!(GOOGLE_ID && GOOGLE_SECRET) : p === 'instagram' ? !!(IG_APP_ID && IG_APP_SECRET) : !!(TT_KEY && TT_SECRET);
+
+async function oauthStart(p) {
+  if (!OAUTH_TYPES.includes(p)) throw new HttpError('Unknown network');
+  if (!providerReady(p)) throw new HttpError(`${p} is not set up yet: add its app keys in Vercel (see SOCIAL_SETUP.md)`);
+  const state = crypto.randomUUID();
+  await sb('POST', 'social_settings', { key: `oauth:${state}`, value: { p, exp: Date.now() + 15 * 60e3 } }, 'resolution=merge-duplicates');
+  const q = (o) => new URLSearchParams(o).toString();
+  if (p === 'youtube') return 'https://accounts.google.com/o/oauth2/v2/auth?' + q({
+    client_id: GOOGLE_ID, redirect_uri: redirectUri(p), response_type: 'code', access_type: 'offline', prompt: 'consent',
+    scope: 'https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly', state });
+  if (p === 'instagram') return 'https://www.instagram.com/oauth/authorize?' + q({
+    enable_fb_login: '0', force_authentication: '1', client_id: IG_APP_ID, redirect_uri: redirectUri(p), response_type: 'code',
+    scope: 'instagram_business_basic,instagram_business_content_publish', state });
+  return 'https://www.tiktok.com/v2/auth/authorize/?' + q({
+    client_key: TT_KEY, redirect_uri: redirectUri(p), response_type: 'code',
+    scope: TT_DIRECT ? 'user.info.basic,video.upload,video.publish' : 'user.info.basic,video.upload', state });
+}
+
+async function oauthFinish(p, code) {
+  if (p === 'youtube') {
+    const t = await httpJson('https://oauth2.googleapis.com/token', form({
+      code, client_id: GOOGLE_ID, client_secret: GOOGLE_SECRET, redirect_uri: redirectUri(p), grant_type: 'authorization_code' }));
+    if (!t.refresh_token) throw new Error('Google did not return a refresh token: remove the app at myaccount.google.com/permissions and connect again');
+    const me = await httpJson('https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true', { headers: { Authorization: `Bearer ${t.access_token}` } });
+    const item = (me.items || [])[0];
+    if (!item) throw new Error('This Google account has no YouTube channel');
+    return { name: item.snippet.customUrl || item.snippet.title, cfg: { refresh_token: t.refresh_token, channel_id: item.id } };
+  }
+  if (p === 'instagram') {
+    let t = await httpJson('https://api.instagram.com/oauth/access_token', form({
+      client_id: IG_APP_ID, client_secret: IG_APP_SECRET, grant_type: 'authorization_code', redirect_uri: redirectUri(p), code: code.replace(/#_$/, '') }));
+    if (Array.isArray(t.data)) t = t.data[0];
+    const long = await httpJson(`https://graph.instagram.com/access_token?grant_type=ig_exchange_token&client_secret=${encodeURIComponent(IG_APP_SECRET)}&access_token=${encodeURIComponent(t.access_token)}`);
+    const me = await httpJson(`${IG}/me?fields=user_id,username&access_token=${encodeURIComponent(long.access_token)}`);
+    return { name: '@' + me.username, cfg: { token: long.access_token, token_at: Date.now(), user_id: me.user_id || me.id || t.user_id, username: me.username } };
+  }
+  const t = await httpJson('https://open.tiktokapis.com/v2/oauth/token/', form({
+    client_key: TT_KEY, client_secret: TT_SECRET, code, grant_type: 'authorization_code', redirect_uri: redirectUri(p) }));
+  if (!t.access_token) throw new Error(t.error_description || t.error || 'TikTok login failed');
+  let name = 'TikTok';
+  try {
+    const u = await httpJson('https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name', { headers: { Authorization: `Bearer ${t.access_token}` } });
+    name = u.data?.user?.display_name || name;
+  } catch { /* name is cosmetic */ }
+  return { name, cfg: { refresh_token: t.refresh_token, open_id: t.open_id, mode: TT_DIRECT ? 'direct' : 'inbox' } };
+}
+
+async function oauthCallback(url) {
+  const back = (k, v) => Response.redirect(`${ORIGIN}/studio/#channels?${k}=${encodeURIComponent(v)}`, 302);
+  const p = url.searchParams.get('p'), state = url.searchParams.get('state') || '', code = url.searchParams.get('code');
+  try {
+    if (url.searchParams.get('error')) throw new Error(url.searchParams.get('error_description') || url.searchParams.get('error'));
+    const rows = await sb('DELETE', `social_settings?key=eq.${encodeURIComponent('oauth:' + state)}`, undefined, 'return=representation');
+    if (!rows || !rows.length || rows[0].value.p !== p || rows[0].value.exp < Date.now()) throw new Error('Login link expired, try Connect again');
+    if (!code) throw new Error('No authorization code returned');
+    const { name, cfg } = await oauthFinish(p, code);
+    const existing = await sb('GET', `social_channels?type=eq.${p}&name=eq.${encodeURIComponent(name)}&select=id`);
+    if (existing.length) await sb('PATCH', `social_channels?id=eq.${existing[0].id}`, { config: cfg });
+    else await sb('POST', 'social_channels', { type: p, name, config: cfg });
+    return back('ok', name);
+  } catch (e) {
+    console.error('[social oauth]', e);
+    return back('err', `${p}: ${e.message}`.slice(0, 300));
+  }
+}
 
 // ---------------------------------------------------------------- posts
 async function recompute(postId) {
   const ds = await sb('GET', `social_deliveries?post_id=eq.${postId}&select=status`);
   const st = new Set(ds.map(d => d.status));
-  if (st.has('pending')) return;
+  if (st.has('pending')) return false;
   const status = st.has('failed') ? 'failed' : st.has('reminder') ? 'due' : 'sent';
   await sb('PATCH', `social_posts?id=eq.${postId}`, { status, updated_at: nowIso() });
+  return true;
 }
 
 async function sendPost(post) {
-  const ds = await sb('GET', `social_deliveries?post_id=eq.${post.id}&status=in.(pending,failed)&select=id,social_channels(type,config)`);
+  post.media = post.media || [];
+  const ds = await sb('GET', `social_deliveries?post_id=eq.${post.id}&status=in.(pending,failed)&select=id,url,social_channels(id,type,config)`);
   for (const d of ds) {
     const ch = d.social_channels;
     let patch;
     try {
-      if (ch.type === 'reminder') patch = { status: 'reminder', error: null };
-      else patch = { status: 'sent', url: await PUBLISHERS[ch.type](ch.config, post.text, post.media || []), error: null, sent_at: nowIso() };
+      const r = ch.type === 'reminder' ? { reminder: true } : await PUBLISHERS[ch.type](ch, post, d.url);
+      if (r && r.pending) patch = { status: 'pending', url: r.pending, error: null };
+      else if (r && r.reminder) patch = { status: 'reminder', error: null };
+      else patch = { status: 'sent', url: r || null, error: null, sent_at: nowIso() };
     } catch (e) { patch = { status: 'failed', error: String(e.message || e).slice(0, 500) }; }
     await sb('PATCH', `social_deliveries?id=eq.${d.id}`, patch);
   }
-  await recompute(post.id);
+  if (!(await recompute(post.id))) // something is still processing (Instagram video): check again next tick
+    await sb('PATCH', `social_posts?id=eq.${post.id}`, { status: 'scheduled', scheduled_at: new Date(Date.now() + 60e3).toISOString(), updated_at: nowIso() });
 }
 
 // Publishes due posts. Each post is claimed with a conditional update, so overlapping ticks never double-post.
-async function tick(budgetMs = 18000) {
+async function tick(budgetMs = 15000) {
   const deadline = Date.now() + budgetMs;
   await sb('PATCH', `social_posts?status=eq.sending&updated_at=lt.${isoParam(Date.now() - 10 * 60e3)}`, { status: 'scheduled' });
   const due = await sb('GET', `social_posts?status=eq.scheduled&scheduled_at=lte.${isoParam(Date.now())}&select=id&order=scheduled_at&limit=10`);
@@ -207,15 +407,17 @@ async function tick(budgetMs = 18000) {
     await sendPost(claimed[0]);
     sent++;
   }
+  // Housekeeping: drop expired OAuth states.
+  await sb('DELETE', `social_settings?key=like.oauth:*&value->>exp=lt.${Date.now()}`).catch(() => {});
   return sent;
 }
 
 async function savePost(b, postId) {
   const text = String(b.text || '').trim();
-  const media = (Array.isArray(b.media) ? b.media : []).map(m => String(m).replace(/[^\w.-]/g, '')).slice(0, 4);
+  const media = (Array.isArray(b.media) ? b.media : []).map(m => String(m).replace(/[^\w.-]/g, '')).slice(0, 10);
   const action = b.action || 'schedule';
   let channelIds = (Array.isArray(b.channel_ids) ? b.channel_ids : []).map(Number).filter(Number.isFinite);
-  if (!text && !media.length) throw new HttpError('Write something or add an image');
+  if (!text && !media.length) throw new HttpError('Write something or add a photo or video');
   if (action !== 'draft' && !channelIds.length) throw new HttpError('Pick at least one channel');
   if (channelIds.length) {
     const valid = new Set((await sb('GET', `social_channels?id=in.(${channelIds.join(',')})&select=id`)).map(c => c.id));
@@ -255,9 +457,11 @@ async function state() {
   const posts = [...open, ...sent].map(p => ({
     id: p.id, text: p.text, media: p.media, status: p.status, scheduled_at: p.scheduled_at,
     created_at: p.created_at, updated_at: p.updated_at,
-    deliveries: p.social_deliveries.filter(d => byId[d.channel_id]).map(d => ({ ...d, channel: byId[d.channel_id] })),
+    deliveries: p.social_deliveries.filter(d => byId[d.channel_id]).map(d => ({
+      ...d, url: d.url && /^https?:/.test(d.url) ? d.url : null, channel: byId[d.channel_id] })),
   }));
   return { channels: Object.values(byId), posts, now: nowIso(),
+           providers: Object.fromEntries(OAUTH_TYPES.map(p => [p, providerReady(p)])),
            settings: settings[0]?.value || { slots: ['09:00', '12:30', '17:00'], days: [0, 1, 2, 3, 4, 5, 6] } };
 }
 
@@ -270,7 +474,10 @@ export default async function handler(req) {
     const id = url.searchParams.get('id');
     const m = req.method;
 
-    // Scheduler pinger: GET or POST ?a=tick with Authorization: Bearer SOCIAL_CRON_SECRET
+    // OAuth redirect back from YouTube / Instagram / TikTok (public; validated by the one-time state).
+    if (a === 'oauth-callback' && m === 'GET') return await oauthCallback(url);
+
+    // Scheduler pinger: POST ?a=tick with Authorization: Bearer SOCIAL_CRON_SECRET
     const who = await requireAdmin(req);
     if (a === 'tick') return json({ ok: true, sent: await tick() });
     if (who.cron) throw new HttpError('Forbidden', 403);
@@ -278,6 +485,7 @@ export default async function handler(req) {
     const body = async () => { try { return await req.json(); } catch { return {}; } };
 
     if (a === 'state' && m === 'GET') return json(await state());
+    if (a === 'oauth-start' && m === 'POST') return json({ url: await oauthStart(url.searchParams.get('p')) });
 
     if (a === 'channel' && m === 'POST') {
       const b = await body();
@@ -291,16 +499,17 @@ export default async function handler(req) {
       return json({ ok: true });
     }
 
-    if (a === 'media' && m === 'POST') {
-      const type = (req.headers.get('Content-Type') || '').split(';')[0].trim();
-      if (!IMAGE_TYPES[type]) throw new HttpError('Only JPEG, PNG, GIF or WebP images are supported');
-      const bytes = await req.arrayBuffer();
-      if (bytes.byteLength > 4_000_000) throw new HttpError('Image too large (4 MB max)');
-      const name = crypto.randomUUID().replace(/-/g, '').slice(0, 20) + IMAGE_TYPES[type];
-      const r = await fetch(`${SB}/storage/v1/object/${BUCKET}/${name}`, {
-        method: 'POST', headers: { apikey: KEY, Authorization: `Bearer ${KEY}`, 'Content-Type': type }, body: bytes });
-      if (!r.ok) throw new HttpError(`Upload failed: ${(await r.text()).slice(0, 200)}`, 500);
-      return json({ name, size: bytes.byteLength });
+    // Signed upload URL: the browser uploads photos/videos straight to Supabase Storage (no size cap from Vercel).
+    if (a === 'upload-url' && m === 'POST') {
+      const b = await body();
+      const ext = MEDIA_TYPES[b.type];
+      if (!ext) throw new HttpError('Use JPEG, PNG, GIF, WebP, MP4, MOV or WebM files');
+      const name = crypto.randomUUID().replace(/-/g, '').slice(0, 20) + ext;
+      const r = await fetch(`${SB}/storage/v1/object/upload/sign/${BUCKET}/${name}`, {
+        method: 'POST', headers: { apikey: KEY, Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json' }, body: '{}' });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.url) throw new HttpError(`Could not create upload link: ${j.message || r.status}`, 500);
+      return json({ name, token: new URL(j.url, SB).searchParams.get('token') });
     }
 
     if (a === 'post' && m === 'POST') {
@@ -316,7 +525,7 @@ export default async function handler(req) {
     }
     if ((a === 'now' || a === 'retry') && m === 'POST' && id) {
       const pid = Number(id);
-      await sb('PATCH', `social_deliveries?post_id=eq.${pid}&status=eq.failed`, { status: 'pending', error: null });
+      await sb('PATCH', `social_deliveries?post_id=eq.${pid}&status=eq.failed`, { status: 'pending', error: null, url: null });
       await sb('PATCH', `social_posts?id=eq.${pid}&status=in.(scheduled,failed,draft)`, { status: 'scheduled', scheduled_at: nowIso(), updated_at: nowIso() });
       await tick();
       return json({ ok: true });
