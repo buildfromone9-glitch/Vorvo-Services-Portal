@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Studio</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{--bg:#f5f5f1;--card:#fff;--ink:#1d1d1b;--muted:#6d6d67;--faint:#9a9a93;--line:#e5e4de;--soft:#f0efe9;
+--accent:#e8590c;--accent-h:#d9480f;--ok:#2b8a3e;--bad:#c92a2a;--warn:#d9480f;--r:10px}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+button,input,select,textarea{font:inherit;color:inherit}
+header{display:flex;align-items:center;gap:28px;padding:10px 24px;background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:10}
+.logo{font-weight:800;font-size:17px;letter-spacing:-.3px;display:flex;align-items:center;gap:9px;white-space:nowrap}
+.logo svg{display:block}
+nav{display:flex;gap:2px;flex-wrap:wrap}
+nav button{background:none;border:0;padding:7px 12px;border-radius:8px;color:var(--muted);cursor:pointer}
+nav button:hover{color:var(--ink)}
+nav button.active{background:var(--soft);color:var(--ink);font-weight:600}
+.badge{background:var(--bad);color:#fff;border-radius:99px;font-size:11px;font-weight:700;padding:1px 6px;margin-left:5px}
+main{display:grid;grid-template-columns:410px minmax(0,1fr);gap:24px;padding:24px;max-width:1440px;margin:0 auto;align-items:start}
+@media(max-width:940px){main{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px}
+#composer{position:sticky;top:76px}
+h2{font-size:15px;margin:0 0 12px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+h3{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:22px 0 8px}
+h3:first-child{margin-top:0}
+.muted{color:var(--muted)}.small{font-size:12px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.chip{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:99px;padding:4px 10px 4px 4px;cursor:pointer;background:#fff;opacity:.55;user-select:none;font-size:13px}
+.chip.on{opacity:1;border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.av{width:22px;height:22px;border-radius:50%;display:inline-grid;place-items:center;color:#fff;font-size:11px;font-weight:700;flex:none}
+textarea{width:100%;min-height:150px;resize:vertical;border:1px solid var(--line);border-radius:8px;padding:10px 12px;outline:none;line-height:1.5}
+textarea:focus,input:focus,select:focus{border-color:var(--ink)}
+input,select{border:1px solid var(--line);border-radius:8px;padding:7px 10px;background:#fff;outline:none}
+.counters{display:flex;flex-wrap:wrap;gap:10px;margin:6px 0 10px;font-size:12px;color:var(--muted)}
+.counters .over{color:var(--bad);font-weight:700}
+.thumbs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.thumb{position:relative;width:72px;height:72px;border-radius:8px;overflow:hidden;border:1px solid var(--line);background:var(--soft)}
+.thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.thumb button{position:absolute;top:3px;right:3px;width:20px;height:20px;border-radius:50%;border:0;background:rgba(0,0,0,.65);color:#fff;cursor:pointer;line-height:20px;padding:0;font-size:12px}
+.btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 13px;cursor:pointer;white-space:nowrap}
+.btn:hover{border-color:var(--ink)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.btn.primary:hover{background:var(--accent-h)}
+.btn.ghost{border-color:transparent;background:none;color:var(--muted);padding:5px 8px}
+.btn.ghost:hover{color:var(--ink);background:var(--soft)}
+.btn.danger:hover{color:var(--bad);border-color:var(--bad)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.spacer{flex:1}
+.editing{background:#fff4e6;border:1px solid #ffd8a8;color:#a33a00;border-radius:8px;padding:6px 10px;font-size:13px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center}
+.day{margin-bottom:22px}
+.day-h{font-weight:700;margin:0 0 8px;display:flex;gap:8px;align-items:baseline}
+.day-h span{font-weight:400;color:var(--faint);font-size:12px}
+.post{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;margin-bottom:8px;display:grid;grid-template-columns:62px 1fr;gap:12px}
+.post .time{font-weight:700;font-size:13px;padding-top:1px}
+.post .text{white-space:pre-wrap;word-wrap:break-word;overflow-wrap:anywhere}
+.post .meta{display:flex;align-items:center;gap:6px;margin-top:8px;flex-wrap:wrap}
+.post .acts{display:flex;gap:2px;margin-left:auto}
+.post .pthumbs{display:flex;gap:6px;margin-top:8px}
+.post .pthumbs img{width:56px;height:56px;object-fit:cover;border-radius:6px;border:1px solid var(--line)}
+.slot{border:1px dashed #d5d4cc;border-radius:var(--r);padding:10px 14px;margin-bottom:8px;color:var(--faint);cursor:pointer;display:grid;grid-template-columns:62px 1fr;gap:12px;font-size:13px}
+.slot:hover{border-color:var(--accent);color:var(--accent)}
+.slot b{color:inherit}
+.tag{font-size:11px;font-weight:600;padding:2px 7px;border-radius:99px;background:var(--soft);color:var(--muted)}
+.tag.sent{background:#ebfbee;color:var(--ok)}.tag.failed{background:#fff5f5;color:var(--bad)}.tag.reminder,.tag.due{background:#fff4e6;color:var(--warn)}
+.err{color:var(--bad);font-size:12px;margin-top:6px}
+.empty{text-align:center;color:var(--muted);padding:48px 12px}
+.empty b{display:block;color:var(--ink);font-size:15px;margin-bottom:4px}
+.cal-h{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.col{background:#fff;border:1px solid var(--line);border-radius:var(--r);min-height:360px;padding:8px;display:flex;flex-direction:column;gap:5px}
+.col.today{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.col-h{font-size:12px;color:var(--muted);display:flex;justify-content:space-between;margin-bottom:4px}
+.col-h b{color:var(--ink);font-size:16px}
+.ev{font-size:12px;border-radius:6px;padding:5px 7px;background:var(--soft);cursor:pointer;border-left:3px solid var(--faint);overflow:hidden}
+.ev .t{font-weight:700}.ev .x{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;color:var(--muted)}
+.ev.scheduled{border-left-color:var(--accent)}.ev.sent{border-left-color:var(--ok)}.ev.failed{border-left-color:var(--bad)}.ev.due{border-left-color:var(--warn)}
+.col .add{margin-top:auto;border:0;background:none;color:var(--faint);cursor:pointer;padding:4px;border-radius:6px;font-size:12px}
+.col .add:hover{background:var(--soft);color:var(--ink)}
+.chan{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.chan:last-child{border-bottom:0}
+.chan .av{width:32px;height:32px;font-size:14px}
+.field{display:flex;flex-direction:column;gap:4px;margin-bottom:10px}
+.field label{font-size:12px;font-weight:600;color:var(--muted)}
+.help{background:var(--soft);border-radius:8px;padding:10px 12px;font-size:12.5px;color:var(--muted);margin-bottom:12px}
+.help a{color:var(--ink)}
+.slots{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.slots .s{display:flex;align-items:center;gap:2px;border:1px solid var(--line);border-radius:8px;padding:2px 2px 2px 4px}
+.slots .s input{border:0;padding:4px}
+.days{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+.days label{display:flex;align-items:center;gap:5px;border:1px solid var(--line);border-radius:8px;padding:5px 10px;cursor:pointer}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media(max-width:1200px){.grid2{grid-template-columns:1fr}}
+#toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%) translateY(80px);background:var(--ink);color:#fff;padding:10px 16px;border-radius:8px;transition:transform .2s;z-index:50;max-width:90vw}
+#toast.show{transform:translateX(-50%) translateY(0)}
+#toast.bad{background:var(--bad)}
+.drop{outline:2px dashed var(--accent);outline-offset:4px}
+a.link{color:var(--ink)}
+#login{min-height:100vh;display:grid;place-items:center;padding:24px}
+#login .card{width:100%;max-width:360px;padding:28px}
+#login input{width:100%;margin-bottom:12px}
+#login h1{font-size:20px;margin:0 0 4px}
+.app-hidden header,.app-hidden main{display:none}
+body:not(.app-hidden) #login{display:none}
+</style>
+</head>
+<body class="app-hidden">
+<section id="login"><form class="card" id="loginf">
+  <h1>Social Studio</h1><p class="muted" style="margin:0 0 18px">Sign in with your Vorvo admin account.</p>
+  <input type="email" id="lemail" placeholder="Email" autocomplete="username" required>
+  <input type="password" id="lpass" placeholder="Password" autocomplete="current-password" required>
+  <button class="btn primary" style="width:100%" type="submit">Sign in</button>
+  <p class="err" id="lerr"></p>
+</form></section>
+<header>
+  <div class="logo">
+    <svg width="24" height="24" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#e8590c"/><rect x="5" y="6" width="14" height="3" rx="1.5" fill="#fff"/><rect x="5" y="10.5" width="10" height="3" rx="1.5" fill="#fff" opacity=".8"/><rect x="5" y="15" width="6" height="3" rx="1.5" fill="#fff" opacity=".6"/></svg>
+    Social Studio
+  </div>
+  <nav id="nav"></nav>
+  <span class="spacer"></span>
+  <span class="muted small" id="who"></span>
+  <button class="btn ghost small" onclick="signOut()">Sign out</button>
+</header>
+
+<main>
+  <section id="composer" class="card"></section>
+  <section id="view"></section>
+</main>
+<div id="toast"></div>
+<input type="file" id="file" accept="image/jpeg,image/png,image/gif,image/webp" multiple hidden>
+
+<script>
+const NET = {
+  bluesky:  {label:'Bluesky',  color:'#1185fe', limit:300,   ch:'B', url:'https://bsky.app'},
+  mastodon: {label:'Mastodon', color:'#6364ff', limit:500,   ch:'M', url:''},
+  x:        {label:'X',        color:'#14171a', limit:280,   ch:'X', url:'https://x.com/compose/post'},
+  linkedin: {label:'LinkedIn', color:'#0a66c2', limit:3000,  ch:'in',url:'https://www.linkedin.com/feed/?shareActive=true'},
+  instagram:{label:'Instagram',color:'#d6249f', limit:2200,  ch:'IG',url:'https://www.instagram.com/'},
+  facebook: {label:'Facebook', color:'#1877f2', limit:63206, ch:'f', url:'https://www.facebook.com/'},
+  threads:  {label:'Threads',  color:'#000000', limit:500,   ch:'@', url:'https://www.threads.net/'},
+  tiktok:   {label:'TikTok',   color:'#010101', limit:2200,  ch:'T', url:'https://www.tiktok.com/upload'},
+  other:    {label:'Other',    color:'#868e96', limit:100000,ch:'•', url:''},
+};
+const TABS = [['queue','Queue'],['calendar','Calendar'],['drafts','Drafts'],['attention','Needs action'],['sent','Sent'],['channels','Channels'],['settings','Settings']];
+const DAYS = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+
+let S = {channels:[], posts:[], settings:{slots:[],days:[]}};
+let tab = location.hash.slice(1) || 'queue';
+let C = {text:'', media:[], sel:new Set(), editing:null, scheduling:false, when:''};
+let calWeek = 0, seenDue = null, addType = 'bluesky';
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const netOf = ch => ch.type === 'reminder' ? (ch.config.network || 'other') : ch.type;
+const av = ch => { const n = NET[netOf(ch)]; return `<span class="av" style="background:${n.color}" title="${esc(n.label)} · ${esc(ch.name)}">${n.ch}</span>`; };
+
+const SB_URL = 'https://urmwrmeycimtleoeirmn.supabase.co';
+const sbc = supabase.createClient(SB_URL, 'sb_publishable_l165SNZrHJ4XqQh46bqS9g_d9L-EsJX');
+const MEDIA = SB_URL + '/storage/v1/object/public/social-media/';
+// api('GET','state') -> /api/social?a=state ; path may include "&id=5"
+async function api(method, path, body, raw) {
+  const { data: { session } } = await sbc.auth.getSession();
+  if (!session) { showLogin(); throw new Error('Please sign in'); }
+  const opt = {method, headers:{Authorization: 'Bearer ' + session.access_token}};
+  if (raw) { opt.body = raw; opt.headers['Content-Type'] = raw.type; }
+  else if (body !== undefined) { opt.body = JSON.stringify(body); opt.headers['Content-Type'] = 'application/json'; }
+  const r = await fetch('/api/social?a=' + path, opt);
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401) { showLogin(); }
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+function showLogin() { document.body.classList.add('app-hidden'); }
+async function signOut() { await sbc.auth.signOut(); location.reload(); }
+$('#loginf').onsubmit = async e => {
+  e.preventDefault(); $('#lerr').textContent = '';
+  const { error } = await sbc.auth.signInWithPassword({ email: $('#lemail').value.trim(), password: $('#lpass').value });
+  if (error) { $('#lerr').textContent = error.message; return; }
+  start();
+};
+function toast(msg, bad) {
+  const t = $('#toast'); t.textContent = msg; t.className = 'show' + (bad ? ' bad' : '');
+  clearTimeout(t._h); t._h = setTimeout(() => t.className = '', bad ? 5000 : 2500);
+}
+async function load() {
+  try { S = await api('GET', 'state'); } catch (e) { toast(e.message, true); return; }
+  for (const id of [...C.sel]) if (!S.channels.some(c => c.id === id)) C.sel.delete(id);
+  checkDue(); renderNav(); renderView();
+}
+
+/* ---------- time helpers ---------- */
+const D = iso => new Date(iso);
+const dayKey = d => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+const fmtTime = d => d.toLocaleTimeString([], {hour:'numeric', minute:'2-digit'});
+function dayLabel(d) {
+  const t = new Date(); const tm = new Date(); tm.setDate(t.getDate() + 1);
+  if (dayKey(d) === dayKey(t)) return 'Today';
+  if (dayKey(d) === dayKey(tm)) return 'Tomorrow';
+  return d.toLocaleDateString([], {weekday:'long'});
+}
+const dateSub = d => d.toLocaleDateString([], {month:'short', day:'numeric', year: d.getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined});
+function localInput(d) { const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; }
+
+/* ---------- character counting ---------- */
+const seg = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter() : null;
+const graphemes = s => seg ? [...seg.segment(s)].length : [...s].length;
+function countFor(net, text) {
+  if (net === 'x' || net === 'mastodon') text = text.replace(/https?:\/\/\S+/g, 'x'.repeat(23));
+  return graphemes(text);
+}
+
+/* ---------- nav ---------- */
+function renderNav() {
+  const n = S.posts.filter(p => p.status === 'failed' || p.status === 'due').length;
+  $('#nav').innerHTML = TABS.map(([k, l]) =>
+    `<button class="${tab === k ? 'active' : ''}" data-tab="${k}">${l}${k === 'attention' && n ? `<span class="badge">${n}</span>` : ''}</button>`).join('');
+}
+$('#nav').onclick = e => { const b = e.target.closest('button'); if (b) { tab = b.dataset.tab; location.hash = tab; renderNav(); renderView(); } };
+
+/* ---------- composer ---------- */
+function renderComposer() {
+  const el = $('#composer');
+  if (!S.channels.length) {
+    el.innerHTML = `<h2>Create a post</h2><div class="empty" style="padding:28px 8px"><b>Connect a channel first</b>
+      Add Bluesky, Mastodon, or a reminder channel for X, LinkedIn, Instagram and others.<br><br>
+      <button class="btn primary" onclick="go('channels')">Connect a channel</button></div>`;
+    return;
+  }
+  const ed = C.editing ? S.posts.find(p => p.id === C.editing) : null;
+  el.innerHTML = `
+    ${ed ? `<div class="editing">Editing ${ed.status === 'draft' ? 'draft' : 'scheduled post'}<button class="btn ghost small" onclick="resetComposer()">Cancel</button></div>` : ''}
+    <h2>${ed ? 'Edit post' : 'Create a post'}</h2>
+    <div class="chips">${S.channels.map(c => `<div class="chip ${C.sel.has(c.id) ? 'on' : ''}" data-ch="${c.id}">${av(c)}${esc(c.name)}</div>`).join('')}</div>
+    <textarea id="txt" placeholder="What would you like to share?  (paste or drop images here)">${esc(C.text)}</textarea>
+    <div class="counters" id="counters"></div>
+    <div class="thumbs">${C.media.map((m, i) => `<div class="thumb"><img src="${MEDIA}${esc(m)}"><button title="Remove" onclick="rmMedia(${i})">✕</button></div>`).join('')}
+      ${C.media.length < 4 ? `<button class="btn ghost" onclick="$('#file').click()" title="Add images">🖼️ Add image</button>` : ''}</div>
+    ${C.scheduling ? `<div class="row" style="margin-bottom:10px"><input type="datetime-local" id="when" value="${C.when}"><button class="btn primary" onclick="submit('schedule')">Schedule</button><button class="btn ghost" onclick="C.scheduling=false;renderComposer()">Cancel</button></div>` : ''}
+    <div class="row">
+      <button class="btn primary" onclick="submit('queue')" title="Goes into your next open time slot">Add to queue</button>
+      <button class="btn" onclick="submit('now')">Share now</button>
+      <button class="btn" onclick="openSchedule()">Schedule…</button>
+      <span class="spacer"></span>
+      <button class="btn ghost" onclick="submit('draft')">Save draft</button>
+    </div>`;
+  const ta = $('#txt');
+  ta.oninput = () => { C.text = ta.value; renderCounters(); };
+  ta.onpaste = e => { const f = [...e.clipboardData.files].filter(f => f.type.startsWith('image/')); if (f.length) { e.preventDefault(); upload(f); } };
+  ta.ondragover = e => { e.preventDefault(); ta.classList.add('drop'); };
+  ta.ondragleave = () => ta.classList.remove('drop');
+  ta.ondrop = e => { e.preventDefault(); ta.classList.remove('drop'); upload([...e.dataTransfer.files]); };
+  el.querySelectorAll('.chip').forEach(ch => ch.onclick = () => {
+    const id = +ch.dataset.ch; C.sel.has(id) ? C.sel.delete(id) : C.sel.add(id); C.text = ta.value; renderComposer(); });
+  const w = $('#when'); if (w) w.oninput = () => C.when = w.value;
+  renderCounters();
+}
+function renderCounters() {
+  const nets = [...new Set(S.channels.filter(c => C.sel.has(c.id)).map(netOf))];
+  $('#counters').innerHTML = nets.length ? nets.filter(n => n !== 'other').map(n => {
+    const c = countFor(n, C.text), L = NET[n].limit;
+    return `<span class="${c > L ? 'over' : ''}">${NET[n].label} ${L - c}</span>`; }).join('') : '<span>Pick one or more channels above</span>';
+}
+function overLimit() {
+  return S.channels.filter(c => C.sel.has(c.id)).map(netOf).find(n => countFor(n, C.text) > NET[n].limit);
+}
+function openSchedule() {
+  C.text = $('#txt').value; C.scheduling = true;
+  if (!C.when) { const d = new Date(Date.now() + 3600e3); d.setMinutes(0); C.when = localInput(d); }
+  renderComposer();
+}
+function resetComposer() { C = {text:'', media:[], sel:new Set(C.sel), editing:null, scheduling:false, when:''}; renderComposer(); }
+function rmMedia(i) { C.text = $('#txt').value; C.media.splice(i, 1); renderComposer(); }
+$('#file').onchange = e => { upload([...e.target.files]); e.target.value = ''; };
+async function upload(files) {
+  const ta = $('#txt'); if (ta) C.text = ta.value;
+  for (const f of files.filter(f => f.type.startsWith('image/'))) {
+    if (C.media.length >= 4) { toast('Up to 4 images per post', true); break; }
+    try { const r = await api('POST', 'media', undefined, await shrink(f)); C.media.push(r.name);
+      if (r.size > 1e6 && S.channels.some(c => C.sel.has(c.id) && c.type === 'bluesky')) toast('Heads up: Bluesky rejects images over 1 MB', true);
+    } catch (e) { toast(e.message, true); }
+  }
+  renderComposer();
+}
+async function submit(action) {
+  C.text = $('#txt').value;
+  if (action !== 'draft') {
+    const n = overLimit(); if (n) return toast(`Too long for ${NET[n].label} (${NET[n].limit} max)`, true);
+  }
+  const body = {text: C.text, media: C.media, channel_ids: [...C.sel], action};
+  if (action === 'schedule') {
+    const w = $('#when').value; if (!w) return toast('Pick a date and time', true);
+    if (new Date(w) < new Date()) return toast('That time is in the past', true);
+    body.scheduled_at = new Date(w).toISOString();
+  }
+  try {
+    if (action === 'queue') body.scheduled_at = nextSlot(C.editing);
+    if (C.editing) await api('PUT', `post&id=${C.editing}`, body); else await api('POST', 'post', body);
+    toast({queue:'Added to queue', now:'Sending…', schedule:'Scheduled', draft:'Draft saved'}[action]);
+    resetComposer(); await load();
+    if (action === 'now') setTimeout(load, 2500);
+  } catch (e) { toast(e.message, true); }
+}
+function loadIntoComposer(id, asCopy) {
+  const p = S.posts.find(p => p.id === id); if (!p) return;
+  C = {text:p.text, media:[...p.media], sel:new Set(p.deliveries.map(d => d.channel.id)), editing: asCopy ? null : id,
+       scheduling: !asCopy && p.status === 'scheduled', when: p.scheduled_at ? localInput(D(p.scheduled_at)) : ''};
+  if (!C.sel.size) C.sel = new Set(S.channels.map(c => c.id));
+  renderComposer(); window.scrollTo({top:0, behavior:'smooth'}); $('#txt').focus();
+}
+function slotClick(iso) { C.text = $('#txt') ? $('#txt').value : C.text; C.scheduling = true; C.when = localInput(D(iso)); renderComposer(); $('#txt')?.focus(); }
+
+/* ---------- actions ---------- */
+async function act(method, path, msg) { try { await api(method, path); if (msg) toast(msg); await load(); } catch (e) { toast(e.message, true); } }
+const delPost = id => confirm('Delete this post?') && act('DELETE', `post&id=${id}`, 'Deleted');
+const nowPost = id => act('POST', `now&id=${id}`, 'Sent');
+const retryPost = id => act('POST', `retry&id=${id}`, 'Retried');
+const doneDelivery = id => act('POST', `done&id=${id}`, 'Marked as posted');
+// First open queue slot (computed here so the browser's time zone is used).
+function nextSlot(excludeId) {
+  const {slots, days: on} = S.settings, now = new Date();
+  const taken = new Set(S.posts.filter(p => p.status === 'scheduled' && p.id !== excludeId).map(p => +D(p.scheduled_at)));
+  for (let i = 0; i < 90 && slots.length && on.length; i++) {
+    const day = new Date(); day.setDate(day.getDate() + i);
+    if (!on.includes((day.getDay() + 6) % 7)) continue;
+    for (const s of [...slots].sort()) {
+      const [h, m] = s.split(':').map(Number); const t = new Date(day); t.setHours(h, m, 0, 0);
+      if (t > now && !taken.has(+t)) return t.toISOString();
+    }
+  }
+  return new Date(Date.now() + 60e3).toISOString();
+}
+// Downscale big photos to a JPEG under ~950 KB so every network (Bluesky caps at 1 MB) accepts them.
+async function shrink(file) {
+  if (file.size <= 950e3 || file.type === 'image/gif') return file;
+  const img = await createImageBitmap(file);
+  for (const [maxDim, q] of [[2048, .85], [1600, .8], [1280, .75], [1024, .7]]) {
+    const k = Math.min(1, maxDim / Math.max(img.width, img.height));
+    const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    const b = await new Promise(r => c.toBlob(r, 'image/jpeg', q));
+    if (b.size <= 950e3) return b;
+  }
+  throw new Error('Image is too large even after shrinking');
+}
+async function copyText(id) { const p = S.posts.find(p => p.id === id); await navigator.clipboard.writeText(p.text); toast('Copied to clipboard'); }
+function go(t) { tab = t; location.hash = t; renderNav(); renderView(); }
+
+/* ---------- views ---------- */
+function postCard(p, {time = true, actions = 'queue'} = {}) {
+  const d = p.scheduled_at ? D(p.scheduled_at) : null;
+  const acts = {
+    queue: `<button class="btn ghost small" onclick="loadIntoComposer(${p.id})">Edit</button><button class="btn ghost small" onclick="nowPost(${p.id})">Share now</button><button class="btn ghost small" onclick="loadIntoComposer(${p.id},true)">Duplicate</button><button class="btn ghost small danger" onclick="delPost(${p.id})">Delete</button>`,
+    draft: `<button class="btn ghost small" onclick="loadIntoComposer(${p.id})">Edit</button><button class="btn ghost small danger" onclick="delPost(${p.id})">Delete</button>`,
+    sent: `<button class="btn ghost small" onclick="loadIntoComposer(${p.id},true)">Reuse</button><button class="btn ghost small danger" onclick="delPost(${p.id})">Delete</button>`,
+    none: ''}[actions];
+  const sentInfo = actions === 'sent' || actions === 'none'
+    ? p.deliveries.map(dl => dl.url ? `<a class="tag sent" href="${esc(dl.url)}" target="_blank" rel="noopener">${esc(NET[netOf(dl.channel)].label)} ↗</a>`
+        : `<span class="tag ${dl.status}">${esc(NET[netOf(dl.channel)].label)} · ${dl.status === 'sent' ? 'posted' : dl.status}</span>`).join('') : '';
+  return `<div class="post">
+    <div class="time">${time && d ? fmtTime(d) : '<span class="muted">—</span>'}</div>
+    <div>
+      <div class="text">${esc(p.text) || '<span class="muted">(image only)</span>'}</div>
+      ${p.media.length ? `<div class="pthumbs">${p.media.map(m => `<img src="${MEDIA}${esc(m)}">`).join('')}</div>` : ''}
+      <div class="meta">${p.deliveries.map(dl => av(dl.channel)).join('')}${sentInfo}<div class="acts">${acts}</div></div>
+    </div></div>`;
+}
+
+function emptySlots(days) {
+  const {slots, days: on} = S.settings, out = [], now = new Date();
+  const taken = new Set(S.posts.filter(p => p.status === 'scheduled').map(p => +D(p.scheduled_at)));
+  for (let i = 0; i < days; i++) {
+    const day = new Date(); day.setDate(day.getDate() + i);
+    if (!on.includes((day.getDay() + 6) % 7)) continue;
+    for (const s of slots) {
+      const [h, m] = s.split(':').map(Number); const t = new Date(day); t.setHours(h, m, 0, 0);
+      if (t > now && !taken.has(+t)) out.push({slot:true, scheduled_at:t.toISOString()});
+    }
+  }
+  return out;
+}
+
+function viewQueue() {
+  const posts = S.posts.filter(p => p.status === 'scheduled' || p.status === 'sending');
+  const items = [...posts, ...emptySlots(7)].sort((a, b) => D(a.scheduled_at) - D(b.scheduled_at));
+  if (!items.length) return `<div class="card empty"><b>Your queue is empty</b>Write a post and hit “Add to queue”. Set up posting times in Settings.</div>`;
+  const groups = [];
+  for (const it of items) { const k = dayKey(D(it.scheduled_at)); let g = groups.at(-1); if (!g || g.k !== k) groups.push(g = {k, d:D(it.scheduled_at), items:[]}); g.items.push(it); }
+  return `<h2>Queue <span class="muted small" style="font-weight:400">${posts.length} scheduled</span></h2>` + groups.map(g => `<div class="day">
+    <div class="day-h">${dayLabel(g.d)} <span>${dateSub(g.d)}</span></div>
+    ${g.items.map(it => it.slot ? `<div class="slot" onclick="slotClick('${it.scheduled_at}')"><b>${fmtTime(D(it.scheduled_at))}</b><span>Empty slot — click to schedule a post here</span></div>`
+      : it.status === 'sending' ? postCard(it, {actions:'none'}) : postCard(it)).join('')}</div>`).join('');
+}
+
+function viewCalendar() {
+  const start = new Date(); start.setHours(0, 0, 0, 0); start.setDate(start.getDate() - ((start.getDay() + 6) % 7) + calWeek * 7);
+  const end = new Date(start); end.setDate(end.getDate() + 7);
+  const posts = S.posts.filter(p => p.scheduled_at && p.status !== 'draft');
+  const evDate = p => p.status === 'sent' ? D(p.updated_at) : D(p.scheduled_at);
+  const cols = [];
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(start); d.setDate(d.getDate() + i);
+    const evs = posts.filter(p => dayKey(evDate(p)) === dayKey(d)).sort((a, b) => evDate(a) - evDate(b));
+    const past = new Date(d); past.setHours(23, 59);
+    cols.push(`<div class="col ${dayKey(d) === dayKey(new Date()) ? 'today' : ''}">
+      <div class="col-h">${DAYS[i]} <b>${d.getDate()}</b></div>
+      ${evs.map(p => `<div class="ev ${p.status}" onclick="${p.status === 'scheduled' ? `loadIntoComposer(${p.id})` : `go('${p.status === 'sent' ? 'sent' : 'attention'}')`}" title="${esc(p.text)}">
+        <div class="t">${fmtTime(evDate(p))} ${p.deliveries.map(dl => NET[netOf(dl.channel)].ch).join(' ')}</div><div class="x">${esc(p.text) || '(image)'}</div></div>`).join('')}
+      ${past > new Date() ? `<button class="add" onclick="calAdd(${+d})">+ Add</button>` : ''}
+    </div>`);
+  }
+  const lbl = `${start.toLocaleDateString([], {month:'short', day:'numeric'})} – ${new Date(end - 864e5).toLocaleDateString([], {month:'short', day:'numeric', year:'numeric'})}`;
+  return `<div class="cal-h"><h2 style="margin:0">Calendar</h2><span class="spacer"></span>
+    <button class="btn" onclick="calWeek--;renderView()">‹</button><button class="btn" onclick="calWeek=0;renderView()">This week</button><button class="btn" onclick="calWeek++;renderView()">›</button>
+    <span class="muted" style="min-width:170px;text-align:right">${lbl}</span></div><div class="cal">${cols.join('')}</div>`;
+}
+function calAdd(ms) {
+  const d = new Date(ms); const first = (S.settings.slots[0] || '09:00').split(':').map(Number);
+  d.setHours(first[0], first[1]); if (d < new Date()) d.setTime(Date.now() + 3600e3), d.setMinutes(0);
+  slotClick(d.toISOString());
+}
+
+function viewDrafts() {
+  const ds = S.posts.filter(p => p.status === 'draft').sort((a, b) => D(b.updated_at) - D(a.updated_at));
+  return `<h2>Drafts</h2>` + (ds.length ? ds.map(p => postCard(p, {time:false, actions:'draft'})).join('')
+    : `<div class="card empty"><b>No drafts</b>Use “Save draft” to park ideas for later.</div>`);
+}
+
+function viewAttention() {
+  const due = S.posts.filter(p => p.status === 'due'), failed = S.posts.filter(p => p.status === 'failed');
+  if (!due.length && !failed.length) return `<h2>Needs action</h2><div class="card empty"><b>All clear</b>Reminders for manual networks and failed posts show up here.</div>`;
+  let h = `<h2>Needs action</h2>`;
+  if (due.length) h += `<h3>Time to post manually</h3>` + due.map(p => `<div class="post"><div class="time">${fmtTime(D(p.scheduled_at))}</div><div>
+      <div class="text">${esc(p.text)}</div>
+      ${p.media.length ? `<div class="pthumbs">${p.media.map(m => `<a href="${MEDIA}${esc(m)}" target="_blank" rel="noopener"><img src="${MEDIA}${esc(m)}" title="Open full image to save"></a>`).join('')}</div>` : ''}
+      <div class="meta" style="margin-top:10px"><button class="btn small" onclick="copyText(${p.id})">Copy text</button>
+      ${p.deliveries.filter(d => d.status === 'reminder').map(d => { const n = NET[netOf(d.channel)];
+        return `${n.url ? `<a class="btn small" href="${n.url}" target="_blank" rel="noopener">Open ${n.label} ↗</a>` : ''}<button class="btn small primary" onclick="doneDelivery(${d.id})">Posted to ${esc(d.channel.name)} ✓</button>`; }).join('')}
+      ${p.deliveries.filter(d => d.status === 'sent').map(d => `<span class="tag sent">${esc(NET[netOf(d.channel)].label)} done</span>`).join('')}</div></div></div>`).join('');
+  if (failed.length) h += `<h3>Failed</h3>` + failed.map(p => `<div class="post"><div class="time">${fmtTime(D(p.scheduled_at))}</div><div>
+      <div class="text">${esc(p.text)}</div>
+      ${p.deliveries.filter(d => d.status === 'failed').map(d => `<div class="err"><b>${esc(d.channel.name)}:</b> ${esc(d.error)}</div>`).join('')}
+      <div class="meta">${p.deliveries.map(d => `<span class="tag ${d.status}">${esc(NET[netOf(d.channel)].label)} · ${d.status === 'sent' ? 'posted' : d.status}</span>`).join('')}
+      <div class="acts"><button class="btn ghost small" onclick="retryPost(${p.id})">Retry</button><button class="btn ghost small" onclick="loadIntoComposer(${p.id})">Edit</button><button class="btn ghost small danger" onclick="delPost(${p.id})">Delete</button></div></div></div></div>`).join('');
+  return h;
+}
+
+function viewSent() {
+  const ss = S.posts.filter(p => p.status === 'sent').sort((a, b) => D(b.updated_at) - D(a.updated_at));
+  if (!ss.length) return `<h2>Sent</h2><div class="card empty"><b>Nothing sent yet</b>Published posts and their links appear here.</div>`;
+  const groups = [];
+  for (const p of ss) { const d = D(p.updated_at), k = dayKey(d); let g = groups.at(-1); if (!g || g.k !== k) groups.push(g = {k, d, items:[]}); g.items.push(p); }
+  return `<h2>Sent</h2>` + groups.map(g => `<div class="day"><div class="day-h">${dayLabel(g.d) === 'Tomorrow' ? '' : dayLabel(g.d)} <span>${dateSub(g.d)}</span></div>
+    ${g.items.map(p => postCard({...p, scheduled_at:p.updated_at}, {actions:'sent'})).join('')}</div>`).join('');
+}
+
+const ADD_FORMS = {
+  bluesky: () => `<div class="help">In the Bluesky app go to <b>Settings → Privacy and security → App passwords</b> and create one. Don’t use your main password.</div>
+    <div class="field"><label>Handle</label><input name="handle" placeholder="you.bsky.social"></div>
+    <div class="field"><label>App password</label><input name="app_password" type="password" placeholder="xxxx-xxxx-xxxx-xxxx" autocomplete="off"></div>
+    <div class="field"><label>Server (optional, for self-hosted PDS)</label><input name="service" placeholder="https://bsky.social"></div>`,
+  mastodon: () => `<div class="help">On your instance open <b>Preferences → Development → New application</b>. Give it scopes <code>read:accounts write:statuses write:media</code>, save, then copy <b>Your access token</b>.</div>
+    <div class="field"><label>Instance</label><input name="instance" placeholder="mastodon.social"></div>
+    <div class="field"><label>Access token</label><input name="token" type="password" autocomplete="off"></div>`,
+  reminder: () => `<div class="help">X, LinkedIn, Instagram, Facebook, Threads and TikTok charge for or lock down automated posting. Studio schedules these posts too, then at post time sends a browser notification with one-click copy and a link to the network.</div>
+    <div class="field"><label>Network</label><select name="network">${['x','linkedin','instagram','facebook','threads','tiktok','other'].map(n => `<option value="${n}">${NET[n].label}</option>`).join('')}</select></div>
+    <div class="field"><label>Account name (for your reference)</label><input name="label" placeholder="@yourname"></div>`,
+};
+function viewChannels() {
+  return `<div class="grid2">
+    <div class="card"><h2>Connected channels</h2>
+      ${S.channels.length ? S.channels.map(c => `<div class="chan">${av(c)}<div><b>${esc(c.name)}</b><div class="muted small">${esc(NET[netOf(c)].label)}${c.type === 'reminder' ? ' · reminder' : ' · auto-post'}</div></div>
+        <span class="spacer"></span><button class="btn ghost small danger" onclick="rmChannel(${c.id})">Remove</button></div>`).join('')
+        : '<div class="muted">No channels yet.</div>'}
+    </div>
+    <div class="card"><h2>Connect a channel</h2>
+      <div class="row" style="margin-bottom:12px">${[['bluesky','Bluesky'],['mastodon','Mastodon'],['reminder','X / LinkedIn / IG / more']].map(([k, l]) =>
+        `<button class="btn ${addType === k ? 'primary' : ''}" onclick="addType='${k}';renderView()">${l}</button>`).join('')}</div>
+      <form id="addf">${ADD_FORMS[addType]()}<button class="btn primary" type="submit">Connect</button></form>
+    </div></div>`;
+}
+async function rmChannel(id) {
+  if (!confirm('Remove this channel? Its pending posts will no longer go to it.')) return;
+  await act('DELETE', `channel&id=${id}`, 'Channel removed'); renderComposer();
+}
+
+function viewSettings() {
+  const {slots, days} = S.settings;
+  return `<div class="card" style="max-width:640px"><h2>Posting schedule</h2>
+    <p class="muted" style="margin-top:0">“Add to queue” drops each post into the next open time below. Times use your browser’s time zone (${esc(Intl.DateTimeFormat().resolvedOptions().timeZone)}).</p>
+    <h3>Times</h3><div class="slots" id="slots">${slots.map(s => `<div class="s"><input type="time" value="${s}"><button class="btn ghost small" onclick="this.parentNode.remove()">✕</button></div>`).join('')}
+      <button class="btn" onclick="addSlot()">+ Add time</button></div>
+    <h3>Days</h3><div class="days" id="days">${DAYS.map((d, i) => `<label><input type="checkbox" value="${i}" ${days.includes(i) ? 'checked' : ''}>${d}</label>`).join('')}</div>
+    <button class="btn primary" onclick="saveSettings()">Save schedule</button>
+    <h3 style="margin-top:28px">Notifications</h3>
+    <p class="muted" style="margin-top:0">Get a desktop alert when a reminder post is due (keep this tab open).</p>
+    <button class="btn" onclick="Notification.requestPermission().then(p=>toast(p==='granted'?'Notifications on':'Notifications blocked',p!=='granted'))">
+      ${'Notification' in window && Notification.permission === 'granted' ? 'Notifications are on ✓' : 'Enable notifications'}</button>
+  </div>`;
+}
+function addSlot() { const b = $('#slots .btn:last-child'); const d = document.createElement('div'); d.className = 's';
+  d.innerHTML = `<input type="time" value="15:00"><button class="btn ghost small" onclick="this.parentNode.remove()">✕</button>`; b.before(d); }
+async function saveSettings() {
+  const slots = [...document.querySelectorAll('#slots input')].map(i => i.value).filter(Boolean);
+  const days = [...document.querySelectorAll('#days input:checked')].map(i => +i.value);
+  try { await api('PUT', 'settings', {slots, days}); toast('Schedule saved'); await load(); } catch (e) { toast(e.message, true); }
+}
+
+function renderView() {
+  const v = {queue:viewQueue, calendar:viewCalendar, drafts:viewDrafts, attention:viewAttention, sent:viewSent, channels:viewChannels, settings:viewSettings}[tab] || viewQueue;
+  // don't clobber a form the user is typing in
+  if ((tab === 'channels' || tab === 'settings') && $('#view').contains(document.activeElement) && document.activeElement.tagName !== 'BUTTON') return;
+  $('#view').innerHTML = v();
+  const f = $('#addf');
+  if (f) f.onsubmit = async e => {
+    e.preventDefault(); const btn = f.querySelector('button[type=submit]'); btn.disabled = true; btn.textContent = 'Checking…';
+    try { const r = await api('POST', 'channel', {type:addType, config:Object.fromEntries(new FormData(f))});
+      toast(`Connected ${r.name}`); const before = new Set(S.channels.map(c => c.id)); await load();
+      S.channels.filter(c => !before.has(c.id)).forEach(c => C.sel.add(c.id)); renderComposer(); renderView();
+    } catch (err) { toast(err.message, true); btn.disabled = false; btn.textContent = 'Connect'; }
+  };
+}
+
+function checkDue() {
+  const ids = new Set(S.posts.flatMap(p => p.deliveries.filter(d => d.status === 'reminder').map(d => d.id)));
+  if (seenDue) for (const p of S.posts) for (const d of p.deliveries)
+    if (d.status === 'reminder' && !seenDue.has(d.id) && 'Notification' in window && Notification.permission === 'granted') {
+      const n = new Notification(`Time to post on ${NET[netOf(d.channel)].label}`, {body: p.text.slice(0, 140), tag: 'pq' + d.id});
+      n.onclick = () => { window.focus(); go('attention'); };
+    }
+  seenDue = ids;
+}
+
+// Start once signed in. While this page is open it also runs the scheduler every minute.
+let started = false;
+async function start() {
+  const { data: { session } } = await sbc.auth.getSession();
+  if (!session) return showLogin();
+  document.body.classList.remove('app-hidden');
+  $('#who').textContent = session.user.email || '';
+  await load(); if (S.channels.length && !C.sel.size) C.sel = new Set(S.channels.map(c => c.id)); renderComposer();
+  if (started) return; started = true;
+  setInterval(load, 15000);
+  setInterval(async () => { try { const r = await api('POST', 'tick'); if (r.sent) load(); } catch {} }, 60000);
+}
+start();
+</script>
+</body>
+</html>

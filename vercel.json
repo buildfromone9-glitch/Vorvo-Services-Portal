@@ -59,7 +59,28 @@
       "schedule": "0 8 * * *"
     }
   ],
+  "redirects": [
+    {
+      "source": "/studio/:path*",
+      "has": [{ "type": "host", "value": "(?:www\\.)?sprggroup\\.com" }],
+      "destination": "/",
+      "permanent": false
+    },
+    {
+      "source": "/studio",
+      "has": [{ "type": "host", "value": "(?:www\\.)?sprggroup\\.com" }],
+      "destination": "/",
+      "permanent": false
+    }
+  ],
   "headers": [
+    {
+      "source": "/studio/(.*)",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
+        { "key": "Cache-Control", "value": "no-store" }
+      ]
+    },
     {
       "source": "/api/(.*)",
       "headers": [
