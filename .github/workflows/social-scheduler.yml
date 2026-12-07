@@ -1,0 +1,19 @@
+# Publishes due Social Studio posts (vorvoservices.com/studio).
+# GitHub runs this about every 5 minutes (it can lag a few minutes at busy times).
+name: Social scheduler
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Publish due posts
+        env:
+          SECRET: ${{ secrets.SOCIAL_CRON_SECRET }}
+        run: |
+          curl -fsS -X POST "https://www.vorvoservices.com/api/social?a=tick" \
+            -H "Authorization: Bearer $SECRET" --max-time 60
