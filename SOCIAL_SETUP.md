@@ -53,5 +53,12 @@ Requirement: the Instagram account must be **Business or Creator**. In the app, 
 - Photos: up to 10 per post. Studio converts them to JPEG under 1 MB automatically.
 - For YouTube, the **first line** of the post is the video title (100 characters max) and the whole post is the description.
 
+## Reminder channels and email alerts (current setup for Instagram and TikTok)
+Until Meta and TikTok approve the apps above, Instagram (@amonnhydro) and TikTok (@hydronico) are **Reminder only** channels (Studio → Channels → Reminder only). At post time Studio:
+- emails the address in **Settings → Email reminders to** (default buildfromone9@gmail.com) with a Download button for each file and the caption. It sends through Resend using the `RESEND_KEY` Vercel variable, from noreply@vorvoservices.com.
+- lists the post under **Needs action** with Download and Copy caption buttons. Click "Posted to … ✓" when it's up.
+
+Settings → **Send test email** checks that delivery works. Once a network's real app is approved, connect it under YouTube / Instagram / TikTok and remove its reminder channel.
+
 ## How posting runs
 GitHub Actions (`.github/workflows/social-scheduler.yml`) calls `/api/social?a=tick` about every 5 minutes, using `SOCIAL_CRON_SECRET`. That call also keeps the free Supabase project from pausing.
