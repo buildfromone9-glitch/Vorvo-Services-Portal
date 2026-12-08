@@ -15,6 +15,7 @@ const GOOGLE_ID = process.env.GOOGLE_CLIENT_ID, GOOGLE_SECRET = process.env.GOOG
 const IG_APP_ID = process.env.INSTAGRAM_APP_ID, IG_APP_SECRET = process.env.INSTAGRAM_APP_SECRET;
 const TT_KEY = process.env.TIKTOK_CLIENT_KEY, TT_SECRET = process.env.TIKTOK_CLIENT_SECRET;
 const TT_DIRECT = (process.env.TIKTOK_DIRECT_POST || '').trim() === '1'; // only after TikTok approves Direct Post for the app
+const TT_AUDITED = (process.env.TIKTOK_AUDITED || '').trim() === '1'; // set after TikTok audits Direct Post: posts go public
 const IG = 'https://graph.instagram.com/v23.0';
 const BUCKET = 'social-media';
 const MEDIA_TYPES = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/gif': '.gif', 'image/webp': '.webp',
@@ -247,15 +248,24 @@ async function publishTikTok(ch, post) {
   const { bytes, type } = await fetchMedia(vids[0]);
   if (bytes.length > 64e6) throw new Error('Video is over 64 MB');
   const source_info = { source: 'FILE_UPLOAD', video_size: bytes.length, chunk_size: bytes.length, total_chunk_count: 1 };
-  const direct = ch.config.mode === 'direct';
+  let direct = ch.config.mode === 'direct';
   let init;
   if (direct) {
-    const ci = await ttJson('https://open.tiktokapis.com/v2/post/publish/creator_info/query/', token, {});
-    const opts = ci.privacy_level_options || [];
-    const privacy_level = opts.includes('PUBLIC_TO_EVERYONE') ? 'PUBLIC_TO_EVERYONE' : (opts[0] || 'SELF_ONLY');
-    init = await ttJson('https://open.tiktokapis.com/v2/post/publish/video/init/', token, {
-      post_info: { title: post.text.slice(0, 2200), privacy_level, disable_comment: false, disable_duet: false, disable_stitch: false },
-      source_info });
+    try {
+      const ci = await ttJson('https://open.tiktokapis.com/v2/post/publish/creator_info/query/', token, {});
+      const opts = ci.privacy_level_options || [];
+      // Until TikTok audits the app, it only accepts private (SELF_ONLY) direct posts.
+      const privacy_level = TT_AUDITED && opts.includes('PUBLIC_TO_EVERYONE') ? 'PUBLIC_TO_EVERYONE' : 'SELF_ONLY';
+      init = await ttJson('https://open.tiktokapis.com/v2/post/publish/video/init/', token, {
+        post_info: { title: post.text.slice(0, 2200), privacy_level, disable_comment: false, disable_duet: false, disable_stitch: false },
+        source_info });
+    } catch (e) {
+      // Direct post refused (e.g. unaudited app + public account): fall back to sending it to the TikTok inbox.
+      if (!/403|unaudited|private|guidelines/i.test(String(e.message))) throw e;
+      console.error('[social] TikTok direct post refused, using inbox:', e.message);
+      direct = false;
+      init = await ttJson('https://open.tiktokapis.com/v2/post/publish/inbox/video/init/', token, { source_info });
+    }
   } else {
     init = await ttJson('https://open.tiktokapis.com/v2/post/publish/inbox/video/init/', token, { source_info });
   }
