@@ -274,11 +274,12 @@ async function publishTikTok(ch, post) {
   if (bytes.length > 64e6) throw new Error('Video is over 64 MB');
   const source_info = { source: 'FILE_UPLOAD', video_size: bytes.length, chunk_size: bytes.length, total_chunk_count: 1 };
   let direct = ch.config.mode === 'direct';
-  let init;
+  let init, profile = `https://www.tiktok.com/@${ch.config.username || ''}`;
   if (direct) {
     try {
       const ci = await ttJson('https://open.tiktokapis.com/v2/post/publish/creator_info/query/', token, {});
       const opts = ci.privacy_level_options || [];
+      if (ci.creator_username) profile = `https://www.tiktok.com/@${ci.creator_username}`;
       const o = await ttOptions(post.id);
       // The creator picks who can view it in Studio. Until TikTok audits the app, it only accepts SELF_ONLY.
       let privacy_level = opts.includes(o.privacy_level) ? o.privacy_level : 'SELF_ONLY';
@@ -302,7 +303,7 @@ async function publishTikTok(ch, post) {
   const up = await fetch(init.upload_url, { method: 'PUT',
     headers: { 'Content-Type': type, 'Content-Range': `bytes 0-${bytes.length - 1}/${bytes.length}` }, body: bytes });
   if (!up.ok) throw new Error(`TikTok upload failed: HTTP ${up.status}`);
-  return direct ? `https://www.tiktok.com/@${ch.config.username || ''}` : { reminder: true };
+  return direct ? profile : { reminder: true };
 }
 
 const PUBLISHERS = { bluesky: publishBluesky, mastodon: publishMastodon, youtube: publishYouTube,
