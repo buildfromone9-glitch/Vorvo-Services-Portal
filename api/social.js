@@ -240,6 +240,31 @@ async function tiktokToken(ch) {
   return r.access_token;
 }
 
+// Per-post TikTok settings chosen in Studio's TikTok panel (stored in social_settings as tt:<postId>).
+async function ttOptions(postId) {
+  const r = await sb('GET', `social_settings?key=eq.tt:${postId}&select=value`).catch(() => []);
+  return r[0]?.value || {};
+}
+function cleanTtOptions(t) {
+  if (!t || typeof t !== 'object') return null;
+  const PL = ['PUBLIC_TO_EVERYONE', 'MUTUAL_FOLLOW_FRIENDS', 'FOLLOWER_OF_CREATOR', 'SELF_ONLY'];
+  const o = { privacy_level: PL.includes(t.privacy_level) ? t.privacy_level : '',
+    allow_comment: !!t.allow_comment, allow_duet: !!t.allow_duet, allow_stitch: !!t.allow_stitch,
+    brand_organic: !!t.brand_organic, brand_content: !!t.brand_content };
+  if (o.brand_content && o.privacy_level === 'SELF_ONLY') throw new HttpError('Branded content can’t be private on TikTok');
+  return o;
+}
+async function creatorInfo(chId) {
+  const ch = (await sb('GET', `social_channels?id=eq.${Number(chId)}&type=eq.tiktok&select=*`))[0];
+  if (!ch) throw new HttpError('TikTok channel not found', 404);
+  const token = await tiktokToken(ch);
+  const ci = await ttJson('https://open.tiktokapis.com/v2/post/publish/creator_info/query/', token, {});
+  return { nickname: ci.creator_nickname, username: ci.creator_username, avatar: ci.creator_avatar_url,
+    privacy_level_options: ci.privacy_level_options || [], comment_disabled: !!ci.comment_disabled,
+    duet_disabled: !!ci.duet_disabled, stitch_disabled: !!ci.stitch_disabled,
+    max_video_post_duration_sec: ci.max_video_post_duration_sec || 600, audited: TT_AUDITED };
+}
+
 // Draft mode (default) sends the video to the TikTok app's inbox; you tap Post there. Direct mode posts it.
 async function publishTikTok(ch, post) {
   const vids = post.media.filter(isVideo);
@@ -254,10 +279,15 @@ async function publishTikTok(ch, post) {
     try {
       const ci = await ttJson('https://open.tiktokapis.com/v2/post/publish/creator_info/query/', token, {});
       const opts = ci.privacy_level_options || [];
-      // Until TikTok audits the app, it only accepts private (SELF_ONLY) direct posts.
-      const privacy_level = TT_AUDITED && opts.includes('PUBLIC_TO_EVERYONE') ? 'PUBLIC_TO_EVERYONE' : 'SELF_ONLY';
+      const o = await ttOptions(post.id);
+      // The creator picks who can view it in Studio. Until TikTok audits the app, it only accepts SELF_ONLY.
+      let privacy_level = opts.includes(o.privacy_level) ? o.privacy_level : 'SELF_ONLY';
+      if (!TT_AUDITED) privacy_level = 'SELF_ONLY';
       init = await ttJson('https://open.tiktokapis.com/v2/post/publish/video/init/', token, {
-        post_info: { title: post.text.slice(0, 2200), privacy_level, disable_comment: false, disable_duet: false, disable_stitch: false },
+        post_info: { title: post.text.slice(0, 2200), privacy_level,
+          disable_comment: !o.allow_comment || !!ci.comment_disabled, disable_duet: !o.allow_duet || !!ci.duet_disabled,
+          disable_stitch: !o.allow_stitch || !!ci.stitch_disabled,
+          brand_organic_toggle: !!o.brand_organic, brand_content_toggle: !!o.brand_content },
         source_info });
     } catch (e) {
       // Direct post refused (e.g. unaudited app + public account): fall back to sending it to the TikTok inbox.
@@ -485,6 +515,8 @@ async function savePost(b, postId) {
     await sb('DELETE', `social_deliveries?post_id=eq.${postId}&status=neq.sent`);
   }
   const done = new Set((await sb('GET', `social_deliveries?post_id=eq.${postId}&status=eq.sent&select=channel_id`)).map(d => d.channel_id));
+  const tt = cleanTtOptions(b.tiktok);
+  if (tt) await sb('POST', 'social_settings', { key: `tt:${postId}`, value: tt }, 'resolution=merge-duplicates');
   const fresh = channelIds.filter(c => !done.has(c));
   if (fresh.length) await sb('POST', 'social_deliveries', fresh.map(c => ({ post_id: postId, channel_id: c, status: 'pending' })));
   else if (status === 'scheduled') await recompute(postId);
@@ -532,6 +564,7 @@ export default async function handler(req) {
     const body = async () => { try { return await req.json(); } catch { return {}; } };
 
     if (a === 'state' && m === 'GET') return json(await state());
+    if (a === 'tiktok-creator' && m === 'GET' && id) return json(await creatorInfo(id));
     if (a === 'oauth-start' && m === 'POST') return json({ url: await oauthStart(url.searchParams.get('p')) });
 
     if (a === 'channel' && m === 'POST') {
@@ -568,7 +601,7 @@ export default async function handler(req) {
     if (a === 'post' && id) {
       const pid = Number(id);
       if (m === 'PUT') { const b = await body(); await savePost(b, pid); if (b.action === 'now') await tick(); return json({ ok: true }); }
-      if (m === 'DELETE') { await sb('DELETE', `social_posts?id=eq.${pid}`); return json({ ok: true }); }
+      if (m === 'DELETE') { await sb('DELETE', `social_posts?id=eq.${pid}`); await sb('DELETE', `social_settings?key=eq.tt:${pid}`).catch(() => {}); return json({ ok: true }); }
     }
     if ((a === 'now' || a === 'retry') && m === 'POST' && id) {
       const pid = Number(id);

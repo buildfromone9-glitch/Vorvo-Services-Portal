@@ -99,6 +99,11 @@ input,select{border:1px solid var(--line);border-radius:8px;padding:7px 10px;bac
 #toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%) translateY(80px);background:var(--ink);color:#fff;padding:10px 16px;border-radius:8px;transition:transform .2s;z-index:50;max-width:90vw}
 #toast.show{transform:translateX(-50%) translateY(0)}
 #toast.bad{background:var(--bad)}
+.tt{margin:0 0 10px;padding:12px;background:#fafaf8}
+.ttav{width:32px;height:32px;border-radius:50%;object-fit:cover}
+.ttc{display:inline-flex;align-items:center;gap:6px;margin-right:12px;cursor:pointer}
+.ttc.off{opacity:.45;cursor:not-allowed}
+.tt select{width:100%}
 .drop{outline:2px dashed var(--accent);outline-offset:4px}
 a.link{color:var(--ink)}
 #login{min-height:100vh;display:grid;place-items:center;padding:24px}
@@ -243,6 +248,7 @@ function renderComposer() {
     <div class="counters" id="counters"></div>
     <div class="thumbs">${C.media.map((m, i) => `<div class="thumb">${thumbHtml(m)}<button title="Remove" onclick="rmMedia(${i})">✕</button></div>`).join('')}
       ${C.uploading ? `<span class="muted small" style="align-self:center">Uploading…</span>` : C.media.some(isVid) || C.media.length >= 10 ? '' : `<button class="btn ghost" onclick="$('#file').click()" title="Add photos or a video">🖼️ Add photo / video</button>`}</div>
+    ${ttPanel()}
     <div class="err" id="needs"></div>
     ${C.scheduling ? `<div class="row" style="margin-bottom:10px"><input type="datetime-local" id="when" value="${C.when}"><button class="btn primary" onclick="submit('schedule')">Schedule</button><button class="btn ghost" onclick="C.scheduling=false;renderComposer()">Cancel</button></div>` : ''}
     <div class="row">
@@ -261,7 +267,74 @@ function renderComposer() {
   el.querySelectorAll('.chip').forEach(ch => ch.onclick = () => {
     const id = +ch.dataset.ch; C.sel.has(id) ? C.sel.delete(id) : C.sel.add(id); C.text = ta.value; renderComposer(); });
   const w = $('#when'); if (w) w.oninput = () => C.when = w.value;
+  bindTt();
   renderCounters();
+}
+
+/* ---------- TikTok posting panel (TikTok Content Sharing Guidelines) ---------- */
+const TT_PRIV = {PUBLIC_TO_EVERYONE:'Everyone', MUTUAL_FOLLOW_FRIENDS:'Friends', FOLLOWER_OF_CREATOR:'Followers', SELF_ONLY:'Only me'};
+const TT_INFO = {};
+const newTt = () => ({privacy_level:'', allow_comment:false, allow_duet:false, allow_stitch:false, disclose:false, brand_organic:false, brand_content:false});
+C.tt = newTt();
+const ttChannel = () => S.channels.find(c => c.type === 'tiktok' && c.config.mode === 'direct' && C.sel.has(c.id));
+async function ttLoad(ch) {
+  if (TT_INFO[ch.id]) return;
+  TT_INFO[ch.id] = {loading:true};
+  try { TT_INFO[ch.id] = await api('GET', `tiktok-creator&id=${ch.id}`); }
+  catch (e) { TT_INFO[ch.id] = {error: e.message}; }
+  C.text = $('#txt') ? $('#txt').value : C.text; renderComposer();
+}
+function ttPanel() {
+  const ch = ttChannel(); if (!ch) return '';
+  const info = TT_INFO[ch.id];
+  if (!info) { ttLoad(ch); return `<div class="tt card"><span class="muted small">Loading your TikTok account…</span></div>`; }
+  if (info.loading) return `<div class="tt card"><span class="muted small">Loading your TikTok account…</span></div>`;
+  if (info.error) return `<div class="tt card err">TikTok: ${esc(info.error)} <button class="btn small" onclick="delete TT_INFO[${ch.id}];renderComposer()">Retry</button></div>`;
+  const t = C.tt, vid = C.media.find(isVid);
+  const dis = k => info[k + '_disabled'];
+  const opts = info.privacy_level_options.map(p => `<option value="${p}" ${t.privacy_level === p ? 'selected' : ''} ${p === 'SELF_ONLY' && t.brand_content ? 'disabled' : ''}>${TT_PRIV[p] || p}${p === 'SELF_ONLY' && t.brand_content ? ' (branded content can’t be private)' : ''}</option>`).join('');
+  const box = (k, label, off) => `<label class="ttc ${off ? 'off' : ''}" ${off ? 'title="Turned off in your TikTok settings"' : ''}><input type="checkbox" data-tt="${k}" ${t[k] && !off ? 'checked' : ''} ${off ? 'disabled' : ''}> ${label}</label>`;
+  const label = t.brand_content ? 'Paid partnership' : t.brand_organic ? 'Promotional content' : '';
+  return `<div class="tt card">
+    <div class="row" style="margin-bottom:10px">${info.avatar ? `<img src="${esc(info.avatar)}" class="ttav">` : av(ch)}
+      <div><div class="small muted">Posting to TikTok as</div><b>${esc(info.nickname || ch.name)}</b>${info.username ? ` <span class="muted small">@${esc(info.username)}</span>` : ''}</div></div>
+    <div class="field"><label>Who can view this video</label>
+      <select data-tt="privacy_level"><option value="" ${t.privacy_level ? '' : 'selected'} disabled>Select who can view…</option>${opts}</select></div>
+    <div class="field"><label>Allow users to</label><div class="row">
+      ${box('allow_comment', 'Comment', dis('comment'))}${box('allow_duet', 'Duet', dis('duet'))}${box('allow_stitch', 'Stitch', dis('stitch'))}</div></div>
+    <label class="ttc" style="font-weight:600"><input type="checkbox" data-tt="disclose" ${t.disclose ? 'checked' : ''}> Disclose video content</label>
+    <div class="small muted" style="margin:2px 0 6px 22px">Turn on to show this video promotes goods or services in exchange for something of value.</div>
+    ${t.disclose ? `<div style="margin-left:22px">
+      ${label ? `<div class="tag reminder" style="display:inline-block;margin-bottom:6px">Your video will be labeled “${label}”</div>` : ''}
+      <label class="ttc"><input type="checkbox" data-tt="brand_organic" ${t.brand_organic ? 'checked' : ''}> <b>Your brand</b></label>
+      <div class="small muted" style="margin:0 0 6px 22px">You are promoting yourself or your own business.</div>
+      <label class="ttc"><input type="checkbox" data-tt="brand_content" ${t.brand_content ? 'checked' : ''}> <b>Branded content</b></label>
+      <div class="small muted" style="margin:0 0 6px 22px">You are promoting another brand or a third party.</div>
+      ${!t.brand_organic && !t.brand_content ? `<div class="err" style="margin:0 0 6px">You need to indicate if your content promotes yourself, a third party, or both.</div>` : ''}</div>` : ''}
+    ${vid && info.max_video_post_duration_sec && C.vidDur > info.max_video_post_duration_sec ? `<div class="err">This video is longer than TikTok allows for your account (${info.max_video_post_duration_sec}s).</div>` : ''}
+    <div class="small muted" style="margin-top:8px">By posting, you agree to TikTok’s ${t.brand_content ? `<a href="https://www.tiktok.com/legal/page/global/bc-policy/en" target="_blank" rel="noopener">Branded Content Policy</a> and ` : ''}<a href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en" target="_blank" rel="noopener">Music Usage Confirmation</a>.</div>
+    ${info.audited ? '' : `<div class="small muted" style="margin-top:6px">TikTok is still reviewing this app, so posts go up as “Only me” for now.</div>`}
+  </div>`;
+}
+function bindTt() {
+  document.querySelectorAll('[data-tt]').forEach(el => el.onchange = () => {
+    const k = el.dataset.tt; C.tt[k] = el.type === 'checkbox' ? el.checked : el.value;
+    if (k === 'disclose' && !el.checked) { C.tt.brand_organic = false; C.tt.brand_content = false; }
+    if (k === 'brand_content' && el.checked && C.tt.privacy_level === 'SELF_ONLY') { C.tt.privacy_level = ''; toast('Branded content can’t be private: pick who can view it', true); }
+    C.text = $('#txt').value; renderComposer();
+  });
+  const vid = C.media.find(isVid);
+  if (vid && C.vidFor !== vid) { C.vidFor = vid; const v = document.createElement('video'); v.preload = 'metadata';
+    v.onloadedmetadata = () => { C.vidDur = v.duration; if (ttChannel()) renderComposer(); }; v.src = MEDIA + vid; }
+}
+function ttProblem() {
+  const ch = ttChannel(); if (!ch) return '';
+  const info = TT_INFO[ch.id] || {};
+  if (!info.privacy_level_options) return 'Wait for your TikTok account to load';
+  if (!C.tt.privacy_level) return 'TikTok: choose who can view this video';
+  if (C.tt.disclose && !C.tt.brand_organic && !C.tt.brand_content) return 'TikTok: you need to indicate if your content promotes yourself, a third party, or both';
+  if (C.vidDur && info.max_video_post_duration_sec && C.vidDur > info.max_video_post_duration_sec) return 'TikTok: video is too long for your account';
+  return '';
 }
 function renderCounters() {
   const nd = $('#needs'); if (nd) nd.textContent = mediaProblem();
@@ -278,7 +351,7 @@ function openSchedule() {
   if (!C.when) { const d = new Date(Date.now() + 3600e3); d.setMinutes(0); C.when = localInput(d); }
   renderComposer();
 }
-function resetComposer() { C = {text:'', media:[], sel:new Set(C.sel), editing:null, scheduling:false, when:''}; renderComposer(); }
+function resetComposer() { C = {text:'', media:[], sel:new Set(C.sel), editing:null, scheduling:false, when:'', tt:newTt()}; renderComposer(); }
 function rmMedia(i) { C.text = $('#txt').value; C.media.splice(i, 1); renderComposer(); }
 $('#file').onchange = e => { upload([...e.target.files]); e.target.value = ''; };
 const thumbHtml = m => isVid(m) ? `<video src="${MEDIA}${esc(m)}#t=0.5" muted preload="metadata" style="width:100%;height:100%;object-fit:cover"></video>`
@@ -318,9 +391,11 @@ async function submit(action) {
   if (action !== 'draft') {
     const n = overLimit(); if (n) return toast(`Too long for ${NET[n].label} (${NET[n].limit} max)`, true);
     const mp = mediaProblem(); if (mp) return toast(mp, true);
+    const tp = ttProblem(); if (tp) return toast(tp, true);
     if (C.uploading) return toast('Wait for the upload to finish', true);
   }
   const body = {text: C.text, media: C.media, channel_ids: [...C.sel], action};
+  if (ttChannel()) body.tiktok = C.tt;
   if (action === 'schedule') {
     const w = $('#when').value; if (!w) return toast('Pick a date and time', true);
     if (new Date(w) < new Date()) return toast('That time is in the past', true);
@@ -329,7 +404,8 @@ async function submit(action) {
   try {
     if (action === 'queue') body.scheduled_at = nextSlot(C.editing);
     if (C.editing) await api('PUT', `post&id=${C.editing}`, body); else await api('POST', 'post', body);
-    toast({queue:'Added to queue', now:'Sending…', schedule:'Scheduled', draft:'Draft saved'}[action]);
+    toast(ttChannel() && action === 'now' ? 'Sending… TikTok can take a few minutes to process the video before it shows on your profile.'
+      : {queue:'Added to queue', now:'Sending…', schedule:'Scheduled', draft:'Draft saved'}[action]);
     resetComposer(); await load();
     if (action === 'now') setTimeout(load, 2500);
   } catch (e) { toast(e.message, true); }
@@ -337,7 +413,7 @@ async function submit(action) {
 function loadIntoComposer(id, asCopy) {
   const p = S.posts.find(p => p.id === id); if (!p) return;
   C = {text:p.text, media:[...p.media], sel:new Set(p.deliveries.map(d => d.channel.id)), editing: asCopy ? null : id,
-       scheduling: !asCopy && p.status === 'scheduled', when: p.scheduled_at ? localInput(D(p.scheduled_at)) : ''};
+       scheduling: !asCopy && p.status === 'scheduled', when: p.scheduled_at ? localInput(D(p.scheduled_at)) : '', tt:newTt()};
   if (!C.sel.size) C.sel = new Set(S.channels.map(c => c.id));
   renderComposer(); window.scrollTo({top:0, behavior:'smooth'}); $('#txt').focus();
 }
