@@ -466,8 +466,9 @@ function viewAttention() {
   let h = `<h2>Needs action</h2>`;
   if (due.length) h += `<h3>Time to post manually</h3>` + due.map(p => `<div class="post"><div class="time">${fmtTime(D(p.scheduled_at))}</div><div>
       <div class="text">${esc(p.text)}</div>
-      ${p.media.length ? `<div class="pthumbs">${p.media.map(m => `<a href="${MEDIA}${esc(m)}" target="_blank" rel="noopener" title="Open full file to save">${isVid(m) ? '<span class="btn small">▶ Open video</span>' : `<img src="${MEDIA}${esc(m)}">`}</a>`).join('')}</div>` : ''}
-      <div class="meta" style="margin-top:10px"><button class="btn small" onclick="copyText(${p.id})">Copy text</button>
+      ${p.media.length ? `<div class="pthumbs">${p.media.map(m => `<a href="${MEDIA}${esc(m)}" target="_blank" rel="noopener" title="Open full file">${isVid(m) ? '<span class="btn small">▶ Watch</span>' : `<img src="${MEDIA}${esc(m)}">`}</a>`).join('')}</div>` : ''}
+      <div class="meta" style="margin-top:10px">${p.media.map((m, i) => `<a class="btn small primary" href="${MEDIA}${esc(m)}?download=${encodeURIComponent(m)}">⬇ Download ${isVid(m) ? 'video' : 'photo'}${p.media.length > 1 ? ' ' + (i + 1) : ''}</a>`).join('')}
+      <button class="btn small" onclick="copyText(${p.id})">Copy caption</button>
       ${p.deliveries.filter(d => d.status === 'reminder').map(d => { const n = NET[netOf(d.channel)];
         return `${n.url ? `<a class="btn small" href="${n.url}" target="_blank" rel="noopener">Open ${n.label} ↗</a>` : ''}<button class="btn small primary" onclick="doneDelivery(${d.id})">Posted to ${esc(d.channel.name)} ✓</button>`; }).join('')}
       ${p.deliveries.filter(d => d.status === 'sent').map(d => `<span class="tag sent">${esc(NET[netOf(d.channel)].label)} done</span>`).join('')}</div></div></div>`).join('');
@@ -496,7 +497,7 @@ const ADD_FORMS = {
   mastodon: () => `<div class="help">On your instance open <b>Preferences → Development → New application</b>. Give it scopes <code>read:accounts write:statuses write:media</code>, save, then copy <b>Your access token</b>.</div>
     <div class="field"><label>Instance</label><input name="instance" placeholder="mastodon.social"></div>
     <div class="field"><label>Access token</label><input name="token" type="password" autocomplete="off"></div>`,
-  reminder: () => `<div class="help">X, LinkedIn, Instagram, Facebook, Threads and TikTok charge for or lock down automated posting. Studio schedules these posts too, then at post time sends a browser notification with one-click copy and a link to the network.</div>
+  reminder: () => `<div class="help">X, LinkedIn, Instagram, Facebook, Threads and TikTok charge for or lock down automated posting. Studio schedules these posts too, then at post time emails you a download link and the caption (and shows it under Needs action).</div>
     <div class="field"><label>Network</label><select name="network">${['x','linkedin','instagram','facebook','threads','tiktok','youtube','other'].map(n => `<option value="${n}">${NET[n].label}</option>`).join('')}</select></div>
     <div class="field"><label>Account name (for your reference)</label><input name="label" placeholder="@yourname"></div>`,
 };
@@ -536,7 +537,10 @@ function viewSettings() {
     <h3>Days</h3><div class="days" id="days">${DAYS.map((d, i) => `<label><input type="checkbox" value="${i}" ${days.includes(i) ? 'checked' : ''}>${d}</label>`).join('')}</div>
     <button class="btn primary" onclick="saveSettings()">Save schedule</button>
     <h3 style="margin-top:28px">Notifications</h3>
-    <p class="muted" style="margin-top:0">Get a desktop alert when a reminder post is due (keep this tab open).</p>
+    <p class="muted" style="margin-top:0">When an Instagram/TikTok (reminder) post is due, Studio emails you the download link and caption. No tab needs to be open.</p>
+    <div class="field"><label>Email reminders to</label><input id="notifyEmail" type="email" value="${esc(S.settings.notify_email || '')}" placeholder="you@example.com"></div>
+    <div class="row"><button class="btn primary" onclick="saveSettings()">Save</button><button class="btn" onclick="testEmail()">Send test email</button></div>
+    <p class="muted" style="margin-top:16px">Also get a desktop alert while this tab is open:</p>
     <button class="btn" onclick="Notification.requestPermission().then(p=>toast(p==='granted'?'Notifications on':'Notifications blocked',p!=='granted'))">
       ${'Notification' in window && Notification.permission === 'granted' ? 'Notifications are on ✓' : 'Enable notifications'}</button>
   </div>`;
@@ -546,7 +550,12 @@ function addSlot() { const b = $('#slots .btn:last-child'); const d = document.c
 async function saveSettings() {
   const slots = [...document.querySelectorAll('#slots input')].map(i => i.value).filter(Boolean);
   const days = [...document.querySelectorAll('#days input:checked')].map(i => +i.value);
-  try { await api('PUT', 'settings', {slots, days}); toast('Schedule saved'); await load(); } catch (e) { toast(e.message, true); }
+  const ne = $('#notifyEmail'), body = {slots, days};
+  if (ne) body.notify_email = ne.value;
+  try { await api('PUT', 'settings', body); toast('Settings saved'); await load(); } catch (e) { toast(e.message, true); }
+}
+async function testEmail() {
+  try { const r = await api('POST', 'test-email'); toast(`Test email sent to ${r.to}`); } catch (e) { toast(e.message, true); }
 }
 
 function renderView() {

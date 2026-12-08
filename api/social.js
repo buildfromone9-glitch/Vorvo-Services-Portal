@@ -376,20 +376,56 @@ async function recompute(postId) {
   return true;
 }
 
+const NET_NAMES = { x: 'X', linkedin: 'LinkedIn', instagram: 'Instagram', facebook: 'Facebook', threads: 'Threads',
+  tiktok: 'TikTok', youtube: 'YouTube', other: 'Other' };
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const DEFAULT_NOTIFY = 'buildfromone9@gmail.com';
+
+async function notifySettings() {
+  const r = await sb('GET', 'social_settings?key=eq.notify&select=value').catch(() => []);
+  return r[0]?.value || { email: DEFAULT_NOTIFY };
+}
+
+// Emails the "time to post" alert for reminder channels (Instagram, TikTok, ...), so nothing needs to be open.
+async function emailReminder(post, names) {
+  const RESEND = process.env.RESEND_KEY;
+  const { email } = await notifySettings();
+  if (!RESEND || !email) return;
+  const nets = [...new Set(names)].join(', ');
+  const links = post.media.map((m, i) =>
+    `<p><a href="${mediaUrl(m)}?download=${encodeURIComponent(m)}" style="background:#2563eb;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none;display:inline-block">Download ${isVideo(m) ? 'video' : 'photo'}${post.media.length > 1 ? ' ' + (i + 1) : ''}</a></p>`).join('');
+  const html = `<div style="font-family:sans-serif;max-width:560px;margin:0 auto">
+    <h2 style="margin:0 0 8px">Time to post on ${esc(nets)}</h2>
+    <p style="color:#555">Download the file, open the app, paste the caption below.</p>
+    ${links}
+    <p style="font-weight:bold;margin-bottom:4px">Caption</p>
+    <pre style="white-space:pre-wrap;background:#f4f4f5;padding:12px;border-radius:6px;font-family:inherit">${esc(post.text || '(no caption)')}</pre>
+    <p><a href="${ORIGIN}/studio/#attention">Open Studio</a> and tap "Posted" when it's up.</p></div>`;
+  const text = `Time to post on ${nets}\n\n${post.media.map(m => mediaUrl(m) + '?download=' + encodeURIComponent(m)).join('\n')}\n\nCaption:\n${post.text || ''}\n\n${ORIGIN}/studio/#attention`;
+  await fetch('https://api.resend.com/emails', {
+    method: 'POST', headers: { Authorization: `Bearer ${RESEND}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from: 'Vorvo Studio <noreply@vorvoservices.com>', to: [email], subject: `Time to post: ${nets}`, html, text }),
+  }).then(async r => { if (!r.ok) console.error('[social] reminder email failed', r.status, await r.text()); })
+    .catch(e => console.error('[social] reminder email failed', e));
+}
+
 async function sendPost(post) {
   post.media = post.media || [];
-  const ds = await sb('GET', `social_deliveries?post_id=eq.${post.id}&status=in.(pending,failed)&select=id,url,social_channels(id,type,config)`);
+  const ds = await sb('GET', `social_deliveries?post_id=eq.${post.id}&status=in.(pending,failed)&select=id,url,social_channels(id,type,name,config)`);
+  const reminded = [];
   for (const d of ds) {
     const ch = d.social_channels;
     let patch;
     try {
       const r = ch.type === 'reminder' ? { reminder: true } : await PUBLISHERS[ch.type](ch, post, d.url);
       if (r && r.pending) patch = { status: 'pending', url: r.pending, error: null };
-      else if (r && r.reminder) patch = { status: 'reminder', error: null };
+      else if (r && r.reminder) { patch = { status: 'reminder', error: null };
+        reminded.push(NET_NAMES[ch.config?.network] || NET_NAMES[ch.type] || ch.name || 'your apps'); }
       else patch = { status: 'sent', url: r || null, error: null, sent_at: nowIso() };
     } catch (e) { patch = { status: 'failed', error: String(e.message || e).slice(0, 500) }; }
     await sb('PATCH', `social_deliveries?id=eq.${d.id}`, patch);
   }
+  if (reminded.length) await emailReminder(post, reminded);
   if (!(await recompute(post.id))) // something is still processing (Instagram video): check again next tick
     await sb('PATCH', `social_posts?id=eq.${post.id}`, { status: 'scheduled', scheduled_at: new Date(Date.now() + 60e3).toISOString(), updated_at: nowIso() });
 }
@@ -447,11 +483,12 @@ async function savePost(b, postId) {
 
 async function state() {
   const sel = 'id,text,media,status,scheduled_at,created_at,updated_at,social_deliveries(id,channel_id,status,url,error,sent_at)';
-  const [chans, open, sent, settings] = await Promise.all([
+  const [chans, open, sent, settings, notify] = await Promise.all([
     sb('GET', 'social_channels?select=*&order=id'),
     sb('GET', `social_posts?status=neq.sent&select=${sel}`),
     sb('GET', `social_posts?status=eq.sent&select=${sel}&order=updated_at.desc&limit=300`),
     sb('GET', 'social_settings?key=eq.schedule&select=value'),
+    notifySettings(),
   ]);
   const byId = Object.fromEntries(chans.map(c => [c.id, publicChannel(c)]));
   const posts = [...open, ...sent].map(p => ({
@@ -462,7 +499,7 @@ async function state() {
   }));
   return { channels: Object.values(byId), posts, now: nowIso(),
            providers: Object.fromEntries(OAUTH_TYPES.map(p => [p, providerReady(p)])),
-           settings: settings[0]?.value || { slots: ['09:00', '12:30', '17:00'], days: [0, 1, 2, 3, 4, 5, 6] } };
+           settings: { slots: ['09:00', '12:30', '17:00'], days: [0, 1, 2, 3, 4, 5, 6], ...(settings[0]?.value || {}), notify_email: notify.email || '' } };
 }
 
 // ---------------------------------------------------------------- router
@@ -541,7 +578,17 @@ export default async function handler(req) {
       const slots = [...new Set((b.slots || []).filter(s => /^([01]\d|2[0-3]):[0-5]\d$/.test(s)))].sort();
       const days = [...new Set((b.days || []).map(Number).filter(d => d >= 0 && d <= 6))].sort();
       await sb('POST', 'social_settings', { key: 'schedule', value: { slots, days } }, 'resolution=merge-duplicates');
+      if (typeof b.notify_email === 'string') {
+        const email = b.notify_email.trim();
+        if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError('That email address does not look right');
+        await sb('POST', 'social_settings', { key: 'notify', value: { email } }, 'resolution=merge-duplicates');
+      }
       return json({ ok: true });
+    }
+    if (a === 'test-email' && m === 'POST') {
+      if (!process.env.RESEND_KEY) throw new HttpError('Email is not configured (RESEND_KEY missing)', 500);
+      await emailReminder({ text: 'This is a test reminder from Vorvo Studio.', media: [] }, ['Instagram', 'TikTok']);
+      return json({ ok: true, to: (await notifySettings()).email });
     }
 
     throw new HttpError('Not found', 404);
