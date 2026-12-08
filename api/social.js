@@ -14,7 +14,7 @@ const ADMIN_EMAILS = (process.env.SOCIAL_ADMIN_EMAILS || '').split(',').map(s =>
 const GOOGLE_ID = process.env.GOOGLE_CLIENT_ID, GOOGLE_SECRET = process.env.GOOGLE_CLIENT_SECRET;
 const IG_APP_ID = process.env.INSTAGRAM_APP_ID, IG_APP_SECRET = process.env.INSTAGRAM_APP_SECRET;
 const TT_KEY = process.env.TIKTOK_CLIENT_KEY, TT_SECRET = process.env.TIKTOK_CLIENT_SECRET;
-const TT_DIRECT = process.env.TIKTOK_DIRECT_POST === '1'; // only after TikTok approves Direct Post for the app
+const TT_DIRECT = (process.env.TIKTOK_DIRECT_POST || '').trim() === '1'; // only after TikTok approves Direct Post for the app
 const IG = 'https://graph.instagram.com/v23.0';
 const BUCKET = 'social-media';
 const MEDIA_TYPES = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/gif': '.gif', 'image/webp': '.webp',
