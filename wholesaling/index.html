@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wholesaling | Vorvo, LLC</title>
+<meta name="description" content="Vorvo, LLC is an investor, not a broker. We contract to buy Texas property and may assign that contract before closing. Call (832) 303-9913.">
+<link rel="canonical" href="https://www.vorvoservices.com/wholesaling">
+<link rel="icon" href="/favicon.ico">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="apple-touch-icon" href="/favicon-192x192.png">
+<meta property="og:title" content="Wholesaling | Vorvo, LLC">
+<meta property="og:description" content="Vorvo, LLC is an investor, not a broker. We contract to buy Texas property and may assign that contract before closing.">
+<meta property="og:url" content="https://www.vorvoservices.com/wholesaling">
+<meta property="og:image" content="https://www.vorvoservices.com/pfp.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght,SOFT@9..144,300..900,0..100&family=DM+Sans:opsz,wght@9..40,300..700&display=swap" rel="stylesheet">
+<style>
+  /* Plain page on purpose: no scripts, so nothing outside this file can stop it from opening. */
+  :root { --gold:#B08D57; --gold-dark:#80602F; --gold-light:#D4C09A; --dark:#111111; --soft:#D8D8D8; --cream:#F7F4ED; --text:#222222;
+    --serif:'Fraunces',Georgia,serif; --sans:'DM Sans',-apple-system,BlinkMacSystemFont,system-ui,sans-serif; }
+  *, *::before, *::after { box-sizing:border-box; }
+  html { scroll-behavior:smooth; scroll-padding-top:90px; }
+  body { margin:0; font-family:var(--sans); font-size:1.0625rem; line-height:1.65; color:var(--text); background:var(--cream); -webkit-font-smoothing:antialiased; }
+  h1, h2, h3 { font-family:var(--serif); line-height:1.12; margin:0; text-wrap:balance; }
+  p { margin:0; }
+  a { color:inherit; }
+  :focus-visible { outline:3px solid var(--gold); outline-offset:3px; }
+  .wrap { max-width:1200px; margin:0 auto; padding:0 2rem; }
+  .skip { position:absolute; left:-999px; }
+  .skip:focus { left:1rem; top:1rem; z-index:60; background:#fff; padding:.6rem 1rem; }
+
+  header { position:sticky; top:0; z-index:50; background:rgba(17,17,17,.94); color:#fff; border-bottom:1px solid rgba(255,255,255,.1); }
+  header .wrap { min-height:80px; display:flex; align-items:center; justify-content:space-between; gap:1rem; }
+  .brand { display:flex; align-items:center; gap:.75rem; text-decoration:none; font-family:var(--serif); font-weight:700; font-size:1.05rem; line-height:1.1; }
+  .brand img { width:38px; height:38px; display:block; }
+  .brand small { display:block; margin-top:3px; font:500 .7rem var(--sans); color:#B5B5B5; }
+  nav { display:flex; gap:1.5rem; align-items:center; font-size:.9rem; font-weight:600; }
+  nav a { text-decoration:none; color:var(--soft); padding:.7rem 0; }
+  nav a:hover, nav a[aria-current] { color:#fff; }
+  nav a[aria-current] { box-shadow:inset 0 -2px var(--gold); }
+
+  .hero { color:#fff; background:linear-gradient(90deg,rgba(17,17,17,.9),rgba(17,17,17,.66) 55%,rgba(17,17,17,.25)), #111 url('/images/property/ff74425c3ac14fd7c7602bcd3a6cd547.jpg') center 65%/cover; }
+  .hero .wrap { padding-top:clamp(4rem,10vw,8rem); padding-bottom:clamp(4rem,10vw,8rem); }
+  h1 { font-size:clamp(2.5rem,6vw,4.5rem); font-weight:800; letter-spacing:-.035em; max-width:13ch; }
+  h1 em { font-weight:400; color:var(--gold-light); }
+  .hero p { margin:1.5rem 0 2.25rem; font-size:clamp(1.1rem,2vw,1.35rem); line-height:1.5; max-width:34em; }
+  .row { display:flex; flex-wrap:wrap; gap:1rem; }
+  .btn { display:inline-flex; align-items:center; justify-content:center; min-height:54px; padding:.8rem 1.7rem; border:2px solid var(--gold); border-radius:2px; font-weight:700; text-decoration:none; white-space:nowrap; }
+  .btn--gold { background:var(--gold); color:#111; }
+  .btn--gold:hover { background:var(--gold-light); border-color:var(--gold-light); }
+  .btn--line { border-color:rgba(255,255,255,.65); color:#fff; }
+  .btn--line:hover { background:#fff; color:#111; }
+
+  section { padding:clamp(3.5rem,8vw,6rem) 0; }
+  h2 { font-size:clamp(1.9rem,4vw,2.9rem); font-weight:700; letter-spacing:-.02em; color:var(--dark); }
+  h3 { font-size:1.3rem; font-weight:700; color:var(--dark); }
+  .steps { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.7fr); gap:3rem 5rem; }
+  .steps dl { margin:0; }
+  .steps dl div { padding:1.5rem 0; border-top:1px solid #D6CDBB; }
+  .steps dl div:last-child { border-bottom:1px solid #D6CDBB; }
+  .steps dt { font-family:var(--serif); font-weight:700; font-size:1.3rem; color:var(--dark); }
+  .steps dd { margin:.35rem 0 0; }
+
+  .disclosure { background:#fff; border-top:4px solid var(--gold); }
+  .disclosure .lead { margin-top:1.25rem; max-width:44em; font-size:1.2rem; font-weight:600; color:var(--dark); }
+  .pair { display:grid; grid-template-columns:1fr 1fr; gap:2.5rem 4rem; margin:2.75rem 0; }
+  .pair p { margin-top:.75rem; }
+  .note { max-width:44em; color:#4A4A4A; }
+
+  .contact { background:var(--dark); color:#fff; }
+  .contact .wrap { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:2rem; }
+  .contact h2 { color:#fff; }
+  .contact p { margin-top:.75rem; color:var(--soft); }
+  .contact .btn { font-size:1.25rem; min-height:64px; }
+
+  footer { background:var(--dark); color:#B5B5B5; font-size:.9rem; border-top:1px solid rgba(255,255,255,.12); padding:2rem 0; }
+  footer .wrap { display:flex; flex-wrap:wrap; justify-content:space-between; gap:1rem 2rem; }
+  footer .links { display:flex; flex-wrap:wrap; gap:.5rem 1.5rem; }
+  footer a { color:var(--gold-light); padding:.25rem 0; }
+
+  @media (max-width:768px) {
+    .wrap { padding:0 1.25rem; }
+    header .wrap { min-height:70px; }
+    nav { gap:1.1rem; }
+    nav .wide { display:none; }
+    .hero { background-image:linear-gradient(rgba(17,17,17,.72),rgba(17,17,17,.8)), url('/images/property/ff74425c3ac14fd7c7602bcd3a6cd547.jpg'); }
+    .hero .btn, .contact .btn { width:100%; }
+    .steps, .pair { grid-template-columns:1fr; gap:2rem; }
+  }
+  @media (prefers-reduced-motion:reduce) { html { scroll-behavior:auto; } }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to main content</a>
+<header>
+  <div class="wrap">
+    <a class="brand" href="/"><img src="/favicon.svg" alt=""><span>Vorvo Services<small>Wholesaling by Vorvo, LLC</small></span></a>
+    <nav aria-label="Main">
+      <a class="wide" href="/#/portal?scroll=labor-services-section">Labor Services</a>
+      <a class="wide" href="/wholesaling" aria-current="page">Wholesaling</a>
+      <a href="#contact">Contact</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <div class="hero">
+    <div class="wrap">
+      <h1>Cash offers on Texas property, <em>disclosed up front.</em></h1>
+      <p>Vorvo, LLC is an investor, not a broker. We contract to buy property, and we may assign that contract to another buyer before closing.</p>
+      <div class="row">
+        <a class="btn btn--gold" href="tel:+18323039913">Call (832) 303-9913</a>
+        <a class="btn btn--line" href="#disclosure">Read the disclosure</a>
+      </div>
+    </div>
+  </div>
+
+  <section>
+    <div class="wrap steps">
+      <h2>How an offer from us works</h2>
+      <dl>
+        <div><dt>It comes in writing</dt><dd>Our offer states the price, earnest money, option period and closing date. On listed property, it goes to the listing agent.</dd></div>
+        <div><dt>It is cash and as-is</dt><dd>We ask for no repairs, and the offer has no appraisal or financing contingency.</dd></div>
+        <div><dt>A title company handles the money</dt><dd>Earnest money is deposited with the title company after the contract is signed. Closing takes place there too.</dd></div>
+        <div><dt>The seller’s terms stay the same if we assign</dt><dd>The new buyer steps into our position. The purchase price, earnest money and closing date owed to the seller do not change.</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section class="disclosure" id="disclosure">
+    <div class="wrap">
+      <h2>Equitable-interest disclosure</h2>
+      <p class="lead">Vorvo, LLC is an investor. We are not real estate brokers and are not representing any party in the transaction.</p>
+      <div class="pair">
+        <div>
+          <h3>To sellers and property owners</h3>
+          <p>Vorvo, LLC, a Texas limited liability company, discloses, pursuant to Texas Occupations Code §1101.0045 and Texas Property Code §5.0205, that it is acquiring an equitable interest in the property under its purchase contract and may sell, assign, or offer to assign that interest to a third party prior to closing. Vorvo, LLC does not hold legal title to the property.</p>
+        </div>
+        <div>
+          <h3>To buyers</h3>
+          <p>Vorvo, LLC discloses, pursuant to Texas Occupations Code §1101.0045 and Texas Property Code §5.0205, that it is assigning only its equitable interest in a contract to purchase the property and does not hold legal title to the property.</p>
+        </div>
+      </div>
+      <p class="note">This page is general notice. It does not replace the written disclosure given for a specific property.</p>
+    </div>
+  </section>
+
+  <section class="contact" id="contact">
+    <div class="wrap">
+      <div>
+        <h2>Talk to Ryan with Vorvo, LLC</h2>
+        <p>For listing agents, property owners and buyers.</p>
+      </div>
+      <a class="btn btn--gold" href="tel:+18323039913">(832) 303-9913</a>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>© 2027 Vorvo, LLC</span>
+    <span class="links"><a href="/">Vorvo Services home</a><a href="/#/terms">Terms of Service</a><a href="/#/privacy">Privacy Policy</a></span>
+  </div>
+</footer>
+</body>
+</html>

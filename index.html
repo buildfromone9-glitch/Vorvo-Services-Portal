@@ -23,42 +23,52 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght,SOFT@9..144,300..900,0..100&family=DM+Sans:opsz,wght@9..40,300..700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0"></script>
 <script>
   /**
-   * VORVO SELF-HEALING & ERROR RECOVERY SYSTEM
-   * This script runs first to catch fatal errors and prevent the "Black Screen of Death".
+   * ERROR RECOVERY
+   * The recovery screen is only for a page that never rendered. Once the app is on screen, a stray
+   * error (browser extension, third-party script, one failed button) is logged and nothing is hidden.
    */
+  let appHasRendered = false;
+  document.documentElement.classList.add('js-on');
+
   window.addEventListener('error', function(event) {
-    // If it's a syntax error in the main script, the app won't load.
-    // We show the recovery UI immediately.
-    console.error('Fatal App Error:', event.error);
-    displayCrashRecovery(event.error);
+    if (!event.error && !event.message) return;
+    console.error('App error:', event.error || event.message);
+    displayCrashRecovery(event.error || event.message);
   });
 
   window.addEventListener('unhandledrejection', function(event) {
-    console.error('Unhandled Promise Rejection:', event.reason);
-    // Optional: show recovery for promise rejections
+    console.error('Unhandled promise rejection:', event.reason);
+    // Give a page that is still loading its data a moment before calling it broken.
+    setTimeout(() => displayCrashRecovery(event.reason), 2000);
   });
 
   function displayCrashRecovery(error) {
-    // Wait for DOM to be ready if it's not
+    if (appHasRendered) return;
     if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', () => _show(error));
-    } else {
-      _show(error);
+      document.addEventListener('DOMContentLoaded', () => setTimeout(() => displayCrashRecovery(error), 0));
+      return;
     }
+    if (document.getElementById('crash-recovery')) return;
+    const el = document.createElement('div');
+    el.id = 'crash-recovery';
+    el.style.display = 'flex';
+    el.innerHTML = `
+      <div class="crash-card" role="alert">
+        <div class="crash-title">This page didn't load</div>
+        <p class="crash-text">Reload to try again, or call or text us at <a href="tel:8327350603" style="color:var(--gold-light);">(832) 735-0603</a>.</p>
+        <div class="crash-details" id="crash-message"></div>
+        <button class="repair-btn" onclick="runSelfRepair()">Reload page</button>
+      </div>`;
+    el.querySelector('#crash-message').textContent = (error && error.message) || String(error || 'Unknown error');
+    document.body.appendChild(el);
+  }
 
-    function _show(err) {
-      const recoveryEl = document.getElementById('crash-recovery');
-      const appEl = document.getElementById('app');
-      if (recoveryEl) {
-        if (appEl) appEl.style.display = 'none';
-        recoveryEl.style.display = 'flex';
-        const msgEl = document.getElementById('crash-message');
-        if (msgEl && err) msgEl.textContent = err.message || err;
-      }
-    }
+  function markAppRendered() {
+    appHasRendered = true;
+    document.getElementById('crash-recovery')?.remove();
   }
 
   function runSelfRepair() {
@@ -268,6 +278,9 @@
     pointer-events: none;
   }
 
+  /* display:flex above would otherwise beat the hidden attribute and keep the bar up after Accept. */
+  #legal-acceptance-gate[hidden] { display: none; }
+
   #legal-acceptance-button:disabled {
     cursor: default;
   }
@@ -345,6 +358,17 @@
     }
   }
 
+  /* These areas stay dark for everyone, so their text must stay light on light-mode devices too. */
+  .site-header, .site-footer, .legal-acceptance-gate__card, .crash-card {
+    --paper: #181818;
+    --paper-deep: #111111;
+    --paper-edge: #222222;
+    --ink: #FFFFFF;
+    --ink-soft: #D8D8D8;
+    --ink-mute: #A0A0A0;
+    --rule-soft: #333333;
+  }
+
   /* ============================================================
      BASE
      ============================================================ */
@@ -380,6 +404,9 @@
   /* ============================================================
      CRASH RECOVERY UI
      ============================================================ */
+  /* With scripts on, hide the plain copy until the app replaces it, so other pages never flash it. */
+  .js-on .static-home { visibility: hidden; }
+
   #crash-recovery {
     position: fixed;
     inset: 0;
@@ -1947,24 +1974,25 @@
 </style>
 </head>
 <body id="vorvo-body">
-  <!-- Crash Recovery UI (Hidden by default) -->
-  <div id="crash-recovery">
-    <div class="crash-card">
-      <svg class="crash-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
-        <line x1="12" y1="9" x2="12" y2="13"></line>
-        <line x1="12" y1="17" x2="12.01" y2="17"></line>
-      </svg>
-      <div class="crash-title">System Interruption</div>
-      <p class="crash-text">The application encountered a critical runtime error. This is usually caused by a temporary connection issue or state corruption.</p>
-      <div class="crash-details" id="crash-message">No details available.</div>
-      <button class="repair-btn" onclick="runSelfRepair()">Repair &amp; Restart</button>
-    </div>
-  </div>
-
   <!-- Skip link focuses content via JS because this site uses #/ hash routing. -->
   <a href="javascript:void(0)" class="skip-link" onclick="const t = document.querySelector('#app main, #app header + section, #app header + *'); if (t) { t.setAttribute('tabindex', '-1'); t.focus(); }">Skip to main content</a>
-  <div id="app"></div>
+  <!-- Plain copy for search engines, link previews and browsers without scripts. App.render() replaces it. -->
+  <div id="app">
+    <div class="static-home">
+      <section class="hero">
+        <div class="hero__inner">
+          <div class="hero__eyebrow">Vorvo Services</div>
+          <h1 class="hero__title">Local contracting, <em>coordinated right.</em></h1>
+          <p class="hero__lede">Helping property owners find, compare, and coordinate qualified service providers nationwide.</p>
+          <p class="hero__lede">Moving help, junk removal, pressure washing, yard work and cleanup, car detailing, and other services.</p>
+          <div class="hero__cta-row">
+            <a href="tel:8327350603" class="btn btn--gold">Call/Text (832) 735-0603</a>
+            <a href="/wholesaling" class="btn btn--ghost">Wholesaling</a>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
   <div id="legal-acceptance-gate" hidden>
     <div class="legal-acceptance-gate__card" role="dialog" aria-modal="true" aria-labelledby="legal-acceptance-title">
       <div style="display:flex; flex-wrap:wrap; gap:0.75rem; align-items:center; justify-content:space-between;">
@@ -1998,7 +2026,26 @@
 const supabaseUrl = "https://urmwrmeycimtleoeirmn.supabase.co";
 const supabaseKey = "sb_publishable_l165SNZrHJ4XqQh46bqS9g_d9L-EsJX";
 
-const supabaseClient = supabase.createClient(supabaseUrl, supabaseKey);
+// The database library comes from an outside CDN. If it is blocked or down, public pages must still
+// open, so every call answers with an ordinary { data, error } result that the callers already handle.
+function createOfflineDatabase() {
+  const result = {
+    data: null,
+    error: { message: 'Our database is not reachable right now. Please try again, or call (832) 735-0603.' },
+  };
+  const authResult = { data: { session: null, user: null }, error: result.error };
+  const chain = (answer) => new Proxy(function () {}, {
+    get: (_target, key) => (key === 'then'
+      ? (ok, fail) => Promise.resolve(answer).then(ok, fail)
+      : chain(key === 'auth' ? authResult : answer)),
+    apply: () => chain(answer),
+  });
+  return chain(result);
+}
+
+const supabaseClient = window.supabase
+  ? window.supabase.createClient(supabaseUrl, supabaseKey)
+  : createOfflineDatabase();
 const STORE_KEY = 'vorvo_signed_v1';
 const LEGAL_ACCEPTANCE_KEY = 'vorvo_legal_acceptance_v6';
 const LEGAL_ACCEPTANCE_VERSION = '2026-10-06';
@@ -2511,6 +2558,7 @@ const App = {
         sessionStorage.setItem(STAFF_GATE_SESSION_KEY, '1');
       } else {
         app.innerHTML = renderHeader('portal') + renderStaffGate();
+        markAppRendered();
         bindHandlers('staff-gate');
         window.scrollTo(0, 0);
         return;
@@ -2556,6 +2604,7 @@ const App = {
     }
     html += renderFooter(route);
     app.innerHTML = html;
+    markAppRendered();
     bindHandlers(route);
     window.scrollTo(0, 0);
   },
@@ -2635,6 +2684,7 @@ function renderHeader(route) {
           </button>
           <nav class="nav-links">
             <a href="#/portal?scroll=labor-services-section">Labor Services</a>
+            <a href="/wholesaling">Wholesaling</a>
             <a href="#/track">Track Status</a>
           </nav>
         </div>
@@ -3222,6 +3272,7 @@ const SURPLUS_CHROME_ROUTES = ['surplus', 'guide', 'agreement', 'assignment', 'a
 function footerLegalLinks() {
   return `
           <div class="site-footer__legal-links">
+            <a href="/wholesaling">Wholesaling</a>
             <a href="#/client-agreement">Client Service Agreement</a>
             <a href="#/terms">Terms of Service</a>
             <a href="#/privacy">Privacy Policy</a>
